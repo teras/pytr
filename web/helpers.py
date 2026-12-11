@@ -52,12 +52,13 @@ COOKIES_ANON_FILE = Path("data/cookies-anon.txt")
 COOKIES_ANON_DIR = Path("data/anon")
 
 # Privacy: the guest jar would otherwise accumulate watch activity into one
-# pseudonymous profile forever. After this much idle time the identity is
-# rotated, splitting activity into disconnected sessions that cookies can't
-# chain together. The idle clock resets on every extraction, so within a
-# continuous viewing session the identity stays stable (trusted); the window
-# only controls how long it lingers after watching stops.
-_ANON_SESSION_IDLE_MAX = 2 * 3600
+# pseudonymous profile. Each guest identity lives at most this long from its
+# creation (used or not), then a fresh one replaces it, so activity splits into
+# short disconnected sessions that cookies can't chain together.
+_ANON_IDENTITY_MAX_AGE = 30 * 60
+# Creation time of each live guest jar (path -> epoch). In memory only: after a
+# restart the jar's mtime stands in (never older than the real creation).
+_anon_born: dict[str, float] = {}
 
 _AGE_RESTRICTED_PATTERNS = (
     'sign in to confirm your age',
@@ -88,11 +89,6 @@ def _is_throttled(error_msg: str) -> bool:
     if _is_age_restricted(error_msg):
         return False
     return any(p in lower for p in _THROTTLE_PATTERNS)
-
-
-# Global throttle cooldown: when YT throttles us, use cookies for 10 min
-_throttled_until: float = 0
-_THROTTLE_COOLDOWN = 600  # 10 minutes
 
 
 _cookies_mtime: float = 0
@@ -147,25 +143,30 @@ def _load_anon_jar(anon_uid: str):
     """Point the shared anon yt-dlp instance at this viewer's guest jar.
 
     Called under _info_lock (extraction is serialized), so swapping the jar on
-    the single anon instance is safe. Rotates the identity if it has been idle
-    past the window — each viewer's jar carries its own inactivity clock, and the
-    clock resets on every extraction so it stays stable during a viewing session."""
+    the single anon instance is safe. Rotates the identity once it is older than
+    _ANON_IDENTITY_MAX_AGE."""
     path = _anon_jar_path(anon_uid)
+    key = str(path)
     jar = ydl_info.cookiejar
     jar.clear()
-    jar.filename = str(path)
+    jar.filename = key
+    now = time.time()
     if path.is_file():
-        if time.time() - path.stat().st_mtime > _ANON_SESSION_IDLE_MAX:
+        born = _anon_born.setdefault(key, path.stat().st_mtime)
+        if now - born > _ANON_IDENTITY_MAX_AGE:
             try:
                 path.unlink()
-                log.info("Guest identity idle >%dh — rotating", _ANON_SESSION_IDLE_MAX // 3600)
+                log.info("Guest identity older than %d min, rotating", _ANON_IDENTITY_MAX_AGE // 60)
             except OSError:
                 pass
+            _anon_born[key] = now
         else:
             try:
                 jar.load(ignore_discard=True, ignore_expires=True)
             except Exception:
                 pass
+    else:
+        _anon_born[key] = now
 
 
 def _save_anon_jar(anon_uid: str):
@@ -183,6 +184,7 @@ def reset_anon_jar(anon_uid: str) -> bool:
     jar existed and was removed; the next extraction starts a fresh identity."""
     try:
         path = _anon_jar_path(anon_uid)
+        _anon_born.pop(str(path), None)
         if path.is_file():
             path.unlink()
             return True
@@ -192,16 +194,17 @@ def reset_anon_jar(anon_uid: str) -> bool:
 
 
 def _sweep_anon_jars():
-    """GC per-user guest jars whose owners haven't returned within the idle
-    window, so abandoned identities don't linger on disk."""
+    """GC per-user guest jars past their max age, so abandoned identities
+    don't linger on disk."""
     try:
         if not COOKIES_ANON_DIR.is_dir():
             return
         now = time.time()
         for f in COOKIES_ANON_DIR.glob("*.txt"):
             try:
-                if now - f.stat().st_mtime > _ANON_SESSION_IDLE_MAX:
+                if now - _anon_born.get(str(f), f.stat().st_mtime) > _ANON_IDENTITY_MAX_AGE:
                     f.unlink()
+                    _anon_born.pop(str(f), None)
             except OSError:
                 pass
     except Exception as e:
@@ -486,13 +489,42 @@ def invalidate_video_cache(video_id: str, min_age: float = 0) -> bool:
     return True
 
 
+def _extract_anon(url: str, anon_uid: str, video_id: str) -> dict:
+    """Anonymous extraction under the viewer's guest jar. On a bot-check the
+    guest identity is replaced and the extraction retried once with the fresh
+    guest (still anonymous). Caller holds _info_lock."""
+    _load_anon_jar(anon_uid)
+    try:
+        info = ydl_info.extract_info(url, download=False)
+    except Exception as e:
+        if not _is_throttled(str(e)):
+            raise
+        log.info("Bot-check on %s, retrying with a fresh guest identity", video_id)
+        reset_anon_jar(anon_uid)
+        _load_anon_jar(anon_uid)
+        info = ydl_info.extract_info(url, download=False)
+    _save_anon_jar(anon_uid)
+    return info
+
+
+def _negative_applies(cached: dict, cookie_mode: str) -> bool:
+    """A cached failure blocks this request unless the request could use cookies
+    and the failure came from the anonymous path only."""
+    if cached.get('auth_tried'):
+        return True
+    return cookie_mode == "off" or ydl_info_auth is None
+
+
 def get_video_info(video_id: str, cookie_mode: str = "auto", anon_uid: str = "") -> dict:
     """Get yt-dlp info dict for a video, with caching (5h TTL).
 
     cookie_mode:
       "off"  — anonymous only; raise on failure (show real error)
-      "auto" — anonymous first; auto-fallback to cookies on age-restriction
-               (cached per-video) or throttle (global 10min cooldown)
+      "auto" — anonymous first; cookies only as a one-off retry for the single
+               video that failed (bot-check/throttle or age-restriction).
+               Nothing global: other videos stay anonymous. Age-restricted
+               videos are remembered per-video so later extractions of that
+               video go straight to cookies.
       "on"   — always use cookies (if available)
 
     anon_uid: identifies the viewer for the anonymous path — an anonymous
@@ -502,10 +534,9 @@ def get_video_info(video_id: str, cookie_mode: str = "auto", anon_uid: str = "")
 
     Thread-safe: ydl_info.extract_info() is not safe to call concurrently,
     so we serialize with a global lock (double-checked pattern).
-    Failures are cached for 5 minutes to avoid hammering YouTube.
+    Failures are cached for 5 minutes to avoid hammering YouTube. A failure
+    of the anonymous path alone does not block a request that may use cookies.
     """
-    global _throttled_until
-
     if cookie_mode not in ("off", "auto", "on"):
         cookie_mode = "auto"
 
@@ -513,7 +544,7 @@ def get_video_info(video_id: str, cookie_mode: str = "auto", anon_uid: str = "")
     if cached:
         age = time.time() - cached['created']
         if cached.get('error'):
-            if age < _NEGATIVE_CACHE_TTL:
+            if age < _NEGATIVE_CACHE_TTL and _negative_applies(cached, cookie_mode):
                 raise yt_dlp.utils.DownloadError(cached['error'])
         elif age < _INFO_CACHE_TTL:
             return cached['info']
@@ -525,7 +556,7 @@ def get_video_info(video_id: str, cookie_mode: str = "auto", anon_uid: str = "")
         if cached:
             age = time.time() - cached['created']
             if cached.get('error'):
-                if age < _NEGATIVE_CACHE_TTL:
+                if age < _NEGATIVE_CACHE_TTL and _negative_applies(cached, cookie_mode):
                     raise yt_dlp.utils.DownloadError(cached['error'])
             elif age < _INFO_CACHE_TTL:
                 return cached['info']
@@ -537,11 +568,8 @@ def get_video_info(video_id: str, cookie_mode: str = "auto", anon_uid: str = "")
         if cookie_mode == "on" and ydl_info_auth is not None:
             use_auth_first = True
         elif cookie_mode == "auto" and ydl_info_auth is not None:
-            # Use cookies upfront if: video is known age-restricted, or global throttle active
-            use_auth_first = (
-                (cached and cached.get('age_restricted'))
-                or now < _throttled_until
-            )
+            # Use cookies upfront only if this video is known age-restricted
+            use_auth_first = bool(cached and cached.get('age_restricted'))
         else:
             use_auth_first = False
 
@@ -549,9 +577,7 @@ def get_video_info(video_id: str, cookie_mode: str = "auto", anon_uid: str = "")
             if use_auth_first:
                 info = ydl_info_auth.extract_info(url, download=False)
             else:
-                _load_anon_jar(anon_uid)
-                info = ydl_info.extract_info(url, download=False)
-                _save_anon_jar(anon_uid)
+                info = _extract_anon(url, anon_uid, video_id)
             cache_entry = {'info': info, 'created': now}
             if cached and cached.get('age_restricted'):
                 cache_entry['age_restricted'] = True  # preserve flag
@@ -571,16 +597,13 @@ def get_video_info(video_id: str, cookie_mode: str = "auto", anon_uid: str = "")
                         cache_entry = {'info': info, 'created': now}
                         if _is_age_restricted(err_msg):
                             cache_entry['age_restricted'] = True  # remember per-video
-                        if _is_throttled(err_msg):
-                            _throttled_until = now + _THROTTLE_COOLDOWN
-                            log.info("Throttle cooldown active for %ds", _THROTTLE_COOLDOWN)
                         _info_cache[video_id] = cache_entry
                         return info
                     except Exception as e2:
-                        _info_cache[video_id] = {'error': str(e2), 'created': now}
+                        _info_cache[video_id] = {'error': str(e2), 'created': now, 'auth_tried': True}
                         raise
 
-            _info_cache[video_id] = {'error': err_msg, 'created': now}
+            _info_cache[video_id] = {'error': err_msg, 'created': now, 'auth_tried': use_auth_first}
             raise
 
 
