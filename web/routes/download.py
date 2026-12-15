@@ -19,12 +19,12 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request, Depends
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.background import BackgroundTask
 
 from auth import require_auth
 from dash import proxy_range_request, _fetch_chunk, _PROXY_CHUNK, _PROXY_CONCURRENCY
-from helpers import get_video_info, is_youtube_url, register_cleanup, VIDEO_ID_RE
+from helpers import get_video_info, http_client, is_youtube_url, register_cleanup, VIDEO_ID_RE
 
 log = logging.getLogger(__name__)
 
@@ -97,11 +97,23 @@ def _best_audio(info: dict) -> dict | None:
     return max(auds, key=lambda f: (f.get('language_preference') or 0, f.get('tbr') or 0))
 
 
-async def _download_to_file(url: str, path: Path):
+class DownloadCancelled(Exception):
+    pass
+
+
+def _check_download_cancel(cancel_event: asyncio.Event | None):
+    if cancel_event and cancel_event.is_set():
+        raise DownloadCancelled()
+
+
+async def _download_to_file(url: str, path: Path, progress=None,
+                            cancel_event: asyncio.Event | None = None):
     """Fetch a googlevideo URL into a local file via parallel fresh-connection
     chunks — defeats the per-connection throttle and survives mid-transfer drops
     (each ≤2MB sub-request retries transiently and runs on its own connection)."""
+    _check_download_cancel(cancel_event)
     first = await _fetch_chunk(url, 0, _PROXY_CHUNK - 1)
+    _check_download_cancel(cancel_event)
     if first.status_code >= 400:
         raise HTTPException(status_code=502, detail="Upstream error")
 
@@ -114,6 +126,8 @@ async def _download_to_file(url: str, path: Path):
 
     with open(path, 'wb') as f:
         f.write(first.content)
+        if progress:
+            progress(len(first.content), total or len(first.content))
         # Upstream ignored Range (200 = whole file) or gave no size → already done.
         if first.status_code != 206 or total is None:
             return
@@ -134,10 +148,15 @@ async def _download_to_file(url: str, path: Path):
             nxt += 1
         try:
             for i in range(len(ranges)):
+                _check_download_cancel(cancel_event)
                 r = await tasks.pop(i)
+                _check_download_cancel(cancel_event)
                 if r.status_code >= 400:
                     raise HTTPException(status_code=502, detail="Upstream error mid-download")
                 f.write(r.content)
+                pos += len(r.content)
+                if progress:
+                    progress(pos, total)
                 if nxt < len(ranges):
                     lo, hi = ranges[nxt]
                     tasks[nxt] = asyncio.create_task(_fetch_chunk(url, lo, hi))
@@ -161,13 +180,28 @@ async def _merge_to_mkv(video_path: Path, audio_path: Path, out_path: Path, vide
         raise HTTPException(status_code=500, detail="Merge failed")
 
 
+_LANG_RE = re.compile(r'^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$')
+
+
+def _find_subtitle(info: dict, lang: str):
+    if not _LANG_RE.match(lang):
+        return None
+    for group in ('subtitles', 'automatic_captions'):
+        for fmt in info.get(group, {}).get(lang, []):
+            url = fmt.get('url', '')
+            if fmt.get('ext') == 'vtt' and url and 'tlang=' not in url:
+                return fmt
+    return None
+
+
 @router.get("/api/download/{video_id}")
 async def download(video_id: str, request: Request, kind: str = "video",
-                   cookies: str = "auto", uid: str = "", auth: bool = Depends(require_auth)):
-    """Download a video as MKV (max quality, merged) or audio-only (original track)."""
+                   lang: str = "", cookies: str = "auto", uid: str = "",
+                   auth: bool = Depends(require_auth)):
+    """Download maximum-quality MKV, original-track audio, or a subtitle VTT."""
     if not VIDEO_ID_RE.match(video_id):
         raise HTTPException(status_code=400, detail="Invalid video ID")
-    if kind not in ("video", "audio"):
+    if kind not in ("video", "audio", "subtitle"):
         raise HTTPException(status_code=400, detail="Invalid kind")
 
     try:
@@ -182,6 +216,21 @@ async def download(video_id: str, request: Request, kind: str = "video",
         raise HTTPException(status_code=500, detail=clean or str(e))
 
     title = _sanitize_filename(info.get('title'))
+
+    if kind == "subtitle":
+        fmt = _find_subtitle(info, lang)
+        if not fmt:
+            raise HTTPException(status_code=404, detail="Subtitle not available")
+        if not is_youtube_url(fmt['url']):
+            raise HTTPException(status_code=403, detail="URL not allowed")
+        resp = await http_client.get(fmt['url'])
+        if resp.status_code != 200:
+            raise HTTPException(status_code=502, detail="Subtitle fetch failed")
+        return Response(
+            resp.content,
+            media_type='text/vtt',
+            headers={'Content-Disposition': _content_disposition(f"{title}.{lang}.vtt")},
+        )
 
     if kind == "audio":
         fmt = _best_audio(info)

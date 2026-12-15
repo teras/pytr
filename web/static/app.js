@@ -238,26 +238,35 @@ downloadBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     const wasOpen = !downloadMenu.classList.contains('hidden');
     closeAllMenus();
-    if (!wasOpen) { downloadMenu.classList.remove('hidden'); positionMenu(downloadMenu); }
+    if (!wasOpen) {
+        if (typeof refreshDownloadMenu === 'function') refreshDownloadMenu();
+        downloadMenu.classList.remove('hidden');
+        positionMenu(downloadMenu);
+    }
 });
 
-downloadMenu.addEventListener('click', (e) => e.stopPropagation());
-
-downloadMenu.querySelectorAll('.download-option').forEach(opt => {
-    opt.addEventListener('click', (e) => {
-        e.stopPropagation();
-        downloadMenu.classList.add('hidden');
-        if (!currentVideoId) return;
-        const kind = opt.dataset.kind;
-        // Same-origin anchor with the auth cookie; the server sets the filename
-        // via Content-Disposition, so the browser downloads without leaving the page.
-        const a = document.createElement('a');
-        a.href = appendCookieParam(`/api/download/${currentVideoId}?kind=${kind}`);
-        a.download = '';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-    });
+downloadMenu.addEventListener('click', e => e.stopPropagation());
+downloadMenu.addEventListener('click', e => {
+    const opt = e.target.closest('.download-option');
+    if (!opt) return;
+    e.stopPropagation();
+    downloadMenu.classList.add('hidden');
+    if (!currentVideoId) return;
+    const kind = opt.dataset.kind;
+    if (kind === 'playlist-video' || kind === 'playlist-audio') {
+        const queue = typeof window._getQueue === 'function' ? window._getQueue() : null;
+        if (queue && queue.playlistId) startPlaylistDownload(queue.playlistId, kind.slice(9));
+        return;
+    }
+    // Same-origin anchor with the auth cookie; the server sets the filename
+    // via Content-Disposition, so the browser downloads without leaving the page.
+    const lang = kind === 'subtitle' ? `&lang=${encodeURIComponent(opt.dataset.lang || '')}` : '';
+    const a = document.createElement('a');
+    a.href = appendCookieParam(`/api/download/${currentVideoId}?kind=${kind}${lang}`);
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
 });
 
 function setAudioLang(lang) {
@@ -321,6 +330,8 @@ document.addEventListener('click', closeAllMenus);
 function showListView() {
     listView.classList.remove('hidden');
     videoView.classList.add('hidden');
+    videoGrid.classList.remove('downloads-grid');
+    if (typeof stopDownloadsPolling === 'function') stopDownloadsPolling();
     document.dispatchEvent(new Event('pytr:videoview'));
     stopPlayer();
     // Close queue when leaving video view
@@ -345,10 +356,11 @@ function _tvAutoFocus() {
 function showVideoView() {
     listView.classList.add('hidden');
     videoView.classList.remove('hidden');
+    if (typeof stopDownloadsPolling === 'function') stopDownloadsPolling();
     document.dispatchEvent(new Event('pytr:videoview'));
 }
 
-function navigateToVideo(videoId, title, channel, duration) {
+function navigateToVideo(videoId, title, channel, duration, startTime = 0) {
     // Remote mode: send command to target instead of playing locally
     if (typeof _remoteMode !== 'undefined' && _remoteMode && typeof _pairedDeviceName !== 'undefined' && _pairedDeviceName) {
         if (typeof _remotePlayVideo === 'function') {
@@ -686,8 +698,10 @@ function _switchMainTab(tab) {
 
 function _loadMainTab(tab) {
     const tabChanged = _currentMainTab !== tab;
+    if (typeof stopDownloadsPolling === 'function') stopDownloadsPolling();
     _currentMainTab = tab;
     _activateMainTab(tab);
+    videoGrid.classList.toggle('downloads-grid', tab === 'downloads');
 
     if (tab === 'discover') {
         if (tabChanged) _buildSubTabs(_discoverCategories, _loadDiscoverSub);
@@ -697,6 +711,9 @@ function _loadMainTab(tab) {
         if (tabChanged) _buildSubTabs(_favSubTabs, _loadFavoritesSub);
         const subKey = localStorage.getItem('lastFavSub') || 'fav-videos';
         _loadFavoritesSub(subKey);
+    } else if (tab === 'downloads') {
+        _hideSubTabs();
+        loadDownloadsPage();
     } else {
         _hideSubTabs();
         _favFilters = { video: true, playlist: true, mix: true };
@@ -935,7 +952,8 @@ function loadFavorites() { _switchMainTab('favorites'); }
 function loadChannels() { _switchMainTab('favorites'); localStorage.setItem('lastFavSub', 'fav-channels'); }
 
 function loadHomeTab() {
-    const tab = localStorage.getItem('lastHomeTab') || 'discover';
+    let tab = localStorage.getItem('lastHomeTab') || 'discover';
+    if (tab === 'downloads' && document.body.classList.contains('tv-nav-active')) tab = 'discover';
     history.replaceState({ view: tab }, '', '/');
     _loadMainTab(tab);
 }

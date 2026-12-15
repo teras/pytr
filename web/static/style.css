@@ -3304,3 +3304,132 @@ body.remote-mode header {
     outline: 3px solid #fff;
     outline-offset: 2px;
 }
+
+/* Playlist downloads */
+.download-section-title {
+    padding: 8px 14px 4px;
+    border-top: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+#video-grid.downloads-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.downloads-empty {
+    padding: 32px;
+    color: var(--color-text-muted);
+    text-align: center;
+}
+
+.download-job {
+    overflow: hidden;
+    border: 1px solid var(--color-border-control);
+    border-radius: 12px;
+    background: var(--color-bg-surface);
+}
+
+.download-job-summary {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 16px;
+}
+
+.download-job-heading {
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.download-job-title {
+    overflow: hidden;
+    color: var(--color-text);
+    font-size: 15px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.download-job-meta {
+    margin-top: 5px;
+    color: var(--color-text-muted);
+    font-size: 12px;
+}
+
+.download-job-status,
+.download-item-status {
+    flex-shrink: 0;
+    font-size: 12px;
+}
+
+.download-status-running { color: var(--color-accent); }
+.download-status-completed { color: #4caf50; }
+.download-status-failed,
+.download-status-completed_with_errors { color: var(--color-danger); }
+.download-status-cancelled { color: var(--color-text-muted); }
+.download-status-queued { color: #f1c40f; }
+
+.download-job-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.download-job-items {
+    border-top: 1px solid var(--color-border-control);
+}
+
+.download-item {
+    display: flex;
+    gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--color-border-control);
+}
+
+.download-item:last-child { border-bottom: 0; }
+
+.download-item-position {
+    width: 28px;
+    flex-shrink: 0;
+    color: var(--color-text-muted);
+    font-size: 12px;
+}
+
+.download-item-main {
+    min-width: 0;
+    flex: 1;
+    color: var(--color-text);
+    font-size: 13px;
+}
+
+.download-item-main a {
+    color: var(--color-text);
+    overflow-wrap: anywhere;
+}
+
+.download-item-status { margin-top: 4px; }
+
+.download-item-error {
+    margin: 4px 16px 10px;
+    color: var(--color-danger);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+body.tv-nav-active .list-tab[data-tab="downloads"] { display: none; }
+
+@media (max-width: 640px) {
+    .download-job-summary {
+        align-items: flex-start;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .download-job-heading { flex-basis: 100%; }
+    .download-job-actions { margin-left: auto; }
+}

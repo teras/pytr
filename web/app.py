@@ -23,6 +23,8 @@ async def lifespan(app):
     # Probe For You sidecar once. The frontend gates all For You UI on the result.
     from routes import foryou as foryou_mod
     await foryou_mod.foryou_probe_once()
+    from download_jobs import start_download_worker
+    await start_download_worker()
     # Start background tasks
     from helpers import webos_renewal_loop
     renewal_task = asyncio.create_task(webos_renewal_loop())
@@ -72,6 +74,8 @@ async def lifespan(app):
 
     yield
     # Shutdown
+    from download_jobs import stop_download_worker
+    await stop_download_worker()
     await lounge_mod.stop()
     renewal_task.cancel()
     warmup_task.cancel()
@@ -173,6 +177,7 @@ from routes.remote import router as remote_router
 from routes.lounge import router as lounge_router
 from routes.foryou import router as foryou_router
 from routes.download import router as download_router
+from download_jobs import router as download_jobs_router
 
 app.include_router(auth_router)
 app.include_router(dash_router)
@@ -187,6 +192,7 @@ app.include_router(remote_router)
 app.include_router(lounge_router)
 app.include_router(foryou_router)
 app.include_router(download_router)
+app.include_router(download_jobs_router)
 
 
 # Catch-all for legacy YouTube custom URLs (e.g. /limpbizkit → /channel/UC...).
