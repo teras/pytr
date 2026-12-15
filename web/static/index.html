@@ -44,6 +44,8 @@
                     <h2 id="list-title"></h2>
                     <div id="list-tabs" class="hidden">
                         <button class="list-tab" data-tab="discover">Discover</button>
+                        <button class="list-tab" data-tab="continue">Continue</button>
+                        <button class="list-tab" data-tab="watch-later">Watch Later</button>
                         <button class="list-tab" data-tab="favorites">Favorites</button>
                         <button class="list-tab" data-tab="history">History</button>
                         <button class="list-tab" data-tab="downloads">Downloads</button>
@@ -118,6 +120,7 @@
                                 </div>
                                 <div class="video-info-right">
                                     <button id="favorite-btn" class="player-btn hidden" onclick="toggleFavorite()">☆ Save</button>
+                                    <button id="watch-later-btn" class="player-btn hidden" onclick="toggleWatchLater()">+ Watch Later</button>
                                     <div id="subtitle-btn-container" class="hidden">
                                         <button id="subtitle-btn" class="player-btn">💬 Off</button>
                                         <div id="subtitle-menu" class="subtitle-menu hidden"></div>

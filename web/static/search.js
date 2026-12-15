@@ -512,14 +512,20 @@ function createVideoCard(item) {
     }
 
     // Regular video card
-    const meta = [item.views, item.published || item.date]
+    const meta = [item.progress_label, item.views, item.published || item.date]
         .filter(Boolean).map(escapeHtml).join(' \u00b7 ');
     const durationBadge = item.is_live ? '<span class="duration live">LIVE</span>'
                         : item.duration_str ? `<span class="duration">${escapeHtml(item.duration_str)}</span>` : '';
-    return `<a class="video-card" href="/watch?v=${escapeAttr(item.id)}" data-id="${escapeAttr(item.id)}" data-title="${escapeAttr(item.title)}" data-channel="${escapeAttr(item.channel || '')}" data-duration="${item.duration || 0}">
+    const progress = Math.max(0, Math.min(100, Number(item.progress) || 0));
+    const progressBar = progress > 0
+        ? `<div class="watch-progress"><span style="width:${progress}%"></span></div>` : '';
+    const watchedBadge = item.watched === true ? '<span class="watched-badge">Watched</span>' : '';
+    return `<a class="video-card" href="/watch?v=${escapeAttr(item.id)}" data-id="${escapeAttr(item.id)}" data-title="${escapeAttr(item.title)}" data-channel="${escapeAttr(item.channel || '')}" data-duration="${item.duration || 0}" data-start-time="${item.start_time || 0}">
         <div class="thumbnail-container">
             <img src="${escapeAttr(item.thumbnail)}" alt="${escapeHtml(item.title)}" loading="lazy">
             ${durationBadge}
+            ${watchedBadge}
+            ${progressBar}
         </div>
         <div class="video-info">
             <h3 class="video-title">${escapeHtml(item.title)}</h3>
@@ -555,7 +561,8 @@ function attachCardListeners(container) {
                     card.dataset.id,
                     card.dataset.title,
                     card.dataset.channel,
-                    parseInt(card.dataset.duration) || 0
+                    parseInt(card.dataset.duration) || 0,
+                    parseFloat(card.dataset.startTime) || 0
                 );
             });
         }

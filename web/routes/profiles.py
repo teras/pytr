@@ -68,6 +68,18 @@ class FavoriteReq(BaseModel):
     first_video_id: str = ""
     video_count: str = ""
 
+class WatchLaterReq(BaseModel):
+    title: str = ""
+    channel: str = ""
+    thumbnail: str = ""
+    duration: int = 0
+    duration_str: str = Field(default="", pattern=r'^(\d{1,2}:\d{2}(:\d{2})?)?$')
+
+
+class WatchedReq(WatchLaterReq):
+    watched: bool
+
+
 class FollowChannelReq(BaseModel):
     channel_name: str = ""
     avatar_url: str = ""
@@ -223,6 +235,19 @@ async def get_history(limit: int = 50, offset: int = 0,
     return db.get_watch_history(profile_id, limit, offset)
 
 
+@router.get("/continue-watching")
+async def get_continue_watching(limit: int = 50, profile_id: int = Depends(require_profile)):
+    return db.get_continue_watching(profile_id, limit)
+
+
+@router.put("/watched/{video_id}")
+async def set_watched_state(video_id: str, req: WatchedReq,
+                            profile_id: int = Depends(require_profile)):
+    changed = db.set_watched_state(profile_id, video_id, req.watched, req.title, req.channel,
+                                   req.thumbnail, req.duration, req.duration_str)
+    return {"ok": True, "watched": req.watched, "changed": changed}
+
+
 @router.delete("/history")
 async def clear_history(profile_id: int = Depends(require_profile)):
     db.clear_watch_history(profile_id)
@@ -280,6 +305,39 @@ async def remove_favorite(video_id: str, profile_id: int = Depends(require_profi
 @router.get("/favorites/{video_id}/status")
 async def favorite_status(video_id: str, profile_id: int = Depends(require_profile)):
     return {"is_favorite": db.is_favorite(profile_id, video_id)}
+
+
+# ── Watch Later ─────────────────────────────────────────────────────────────
+
+@router.get("/watch-later")
+async def get_watch_later(limit: int = 200, offset: int = 0,
+                          profile_id: int = Depends(require_profile)):
+    return db.get_watch_later(profile_id, limit, offset)
+
+
+@router.delete("/watch-later")
+async def clear_watch_later(profile_id: int = Depends(require_profile)):
+    db.clear_watch_later(profile_id)
+    return {"ok": True}
+
+
+@router.post("/watch-later/{video_id}")
+async def add_watch_later(video_id: str, req: WatchLaterReq,
+                          profile_id: int = Depends(require_profile)):
+    db.add_watch_later(profile_id, video_id, req.title, req.channel,
+                       req.thumbnail, req.duration, req.duration_str)
+    return {"ok": True}
+
+
+@router.delete("/watch-later/{video_id}")
+async def remove_watch_later(video_id: str, profile_id: int = Depends(require_profile)):
+    db.remove_watch_later(profile_id, video_id)
+    return {"ok": True}
+
+
+@router.get("/watch-later/{video_id}/status")
+async def watch_later_status(video_id: str, profile_id: int = Depends(require_profile)):
+    return {"in_watch_later": db.is_watch_later(profile_id, video_id)}
 
 
 # ── Followed Channels ─────────────────────────────────────────────────────

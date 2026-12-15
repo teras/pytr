@@ -1702,6 +1702,52 @@ async function toggleFavorite() {
     }
 }
 
+// ── Watch Later ─────────────────────────────────────────────────────────────
+
+async function checkWatchLaterStatus(videoId) {
+    if (!currentProfile) return;
+    try {
+        const resp = await fetch(`/api/profiles/watch-later/${encodeURIComponent(videoId)}/status`);
+        if (resp.ok) {
+            const data = await resp.json();
+            if (currentVideoId === videoId) updateWatchLaterButton(data.in_watch_later);
+        }
+    } catch (e) {}
+}
+
+function updateWatchLaterButton(saved) {
+    const btn = document.getElementById('watch-later-btn');
+    if (!btn) return;
+    btn.dataset.saved = saved ? 'true' : 'false';
+    btn.textContent = saved ? '✓ Watch Later' : '+ Watch Later';
+    btn.classList.toggle('favorited', saved);
+}
+
+async function toggleWatchLater() {
+    if (!currentProfile || !currentVideoId) return;
+    const videoId = currentVideoId;
+    const saved = document.getElementById('watch-later-btn').dataset.saved === 'true';
+    if (saved) {
+        const resp = await fetch(`/api/profiles/watch-later/${encodeURIComponent(videoId)}`, { method: 'DELETE' });
+        if (resp.ok && currentVideoId === videoId) updateWatchLaterButton(false);
+        return;
+    }
+    const duration = parseInt(videoPlayer.dataset.expectedDuration) || 0;
+    const body = {
+        title: videoTitle.dataset.dearrowOriginalTitle || videoTitle.textContent || '',
+        channel: videoChannel.textContent || '',
+        thumbnail: thumbUrl(videoId),
+        duration,
+        duration_str: formatDuration(duration),
+    };
+    const resp = await fetch(`/api/profiles/watch-later/${encodeURIComponent(videoId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    });
+    if (resp.ok && currentVideoId === videoId) updateWatchLaterButton(true);
+}
+
 // ── Position Restore via API ───────────────────────────────────────────────
 // Position saving is handled by WebSocket state broadcast (see app.js / remote.py)
 

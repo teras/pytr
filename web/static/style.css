@@ -271,6 +271,7 @@ h1 {
 }
 
 .video-card {
+    position: relative;
     background-color: var(--color-bg-surface);
     border-radius: 12px;
     overflow: hidden;
@@ -289,6 +290,53 @@ h1 {
 .thumbnail-container {
     position: relative;
     aspect-ratio: 16 / 9;
+}
+
+.watch-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.3);
+    z-index: 2;
+}
+
+.watch-progress span {
+    display: block;
+    height: 100%;
+    background: #e94040;
+}
+
+.watched-badge {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    padding: 3px 7px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.8);
+    color: #ddd;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+.subscription-watched-btn {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 3;
+    width: 30px;
+    height: 30px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.75);
+    color: #fff;
+    cursor: pointer;
+    font-size: 16px;
+}
+
+.subscription-watched-btn.active {
+    background: rgba(39, 116, 65, 0.9);
 }
 
 @supports not (aspect-ratio: 16 / 9) {

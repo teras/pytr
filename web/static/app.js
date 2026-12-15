@@ -369,10 +369,11 @@ function navigateToVideo(videoId, title, channel, duration, startTime = 0) {
         }
     }
     cacheListView();
-    history.pushState({ view: 'video', videoId, title, channel, duration }, '', `/watch?v=${videoId}`);
+    const timeParam = startTime > 0 ? `&t=${Math.floor(startTime)}` : '';
+    history.pushState({ view: 'video', videoId, title, channel, duration, startTime }, '', `/watch?v=${videoId}${timeParam}`);
     document.title = title ? `${title} - PYTR` : 'PYTR';
     showVideoView();
-    playVideo(videoId, title, channel, duration);
+    playVideo(videoId, title, channel, duration, startTime);
 }
 
 function navigateToChannel(channelId, channelName) {
@@ -416,7 +417,7 @@ window.addEventListener('popstate', (e) => {
     if (e.state && e.state.view === 'video') {
         document.title = e.state.title ? `${e.state.title} - PYTR` : 'PYTR';
         showVideoView();
-        playVideo(e.state.videoId, e.state.title, e.state.channel, e.state.duration);
+        playVideo(e.state.videoId, e.state.title, e.state.channel, e.state.duration, e.state.startTime || 0);
         if (e.state.playlistId) {
             if (_queue && _queue.playlistId === e.state.playlistId) {
                 const idx = _queue.videos.findIndex(v => v.id === e.state.videoId);
@@ -455,7 +456,7 @@ window.addEventListener('popstate', (e) => {
                 _currentMainTab = cachedTab;
                 _activateMainTab(cachedTab);
             }
-        } else if (view === 'history' || view === 'favorites' || view === 'discover') {
+        } else if (view === 'history' || view === 'favorites' || view === 'discover' || view === 'continue' || view === 'subscriptions' || view === 'watch-later' || view === 'downloads') {
             showListView();
             _loadMainTab(view);
         } else {
@@ -551,6 +552,18 @@ function handleInitialRoute() {
         history.replaceState({ view: 'favorites' }, '', '/');
         showListView();
         _loadMainTab('favorites');
+    } else if (path === '/subscriptions') {
+        history.replaceState({ view: 'subscriptions' }, '', '/');
+        showListView();
+        _loadMainTab('subscriptions');
+    } else if (path === '/watch-later') {
+        history.replaceState({ view: 'watch-later' }, '', '/');
+        showListView();
+        _loadMainTab('watch-later');
+    } else if (path === '/continue-watching') {
+        history.replaceState({ view: 'continue' }, '', '/');
+        showListView();
+        _loadMainTab('continue');
     } else if (path === '/channels') {
         history.replaceState({ view: 'favorites' }, '', '/');
         showListView();
@@ -604,6 +617,10 @@ async function loadListPage(endpoint, title, {showClear = false, removable = fal
                 thumbnail: item.thumbnail || thumbUrl(item.video_id),
                 duration: item.duration,
                 duration_str: item.duration_str || '',
+                start_time: item.position || 0,
+                progress: item.duration > 0 && item.position > 0 ? Math.min(100, item.position / item.duration * 100) : 0,
+                progress_label: item.duration > 0 && item.position > 0
+                    ? `${formatDuration(Math.max(0, Math.round(item.duration - item.position)))} left` : '',
             })));
             if (removable) {
                 const removeEndpoint = clearEndpoint; // e.g. /api/profiles/history or /api/profiles/favorites
@@ -707,10 +724,21 @@ function _loadMainTab(tab) {
         if (tabChanged) _buildSubTabs(_discoverCategories, _loadDiscoverSub);
         const subKey = localStorage.getItem('lastDiscoverSub') || 'news';
         _loadDiscoverSub(subKey);
+    } else if (tab === 'continue') {
+        _hideSubTabs();
+        loadListPage('/api/profiles/continue-watching?limit=50', 'Continue Watching', {
+            removable: true, clearEndpoint: '/api/profiles/history', keepTabs: true,
+        });
     } else if (tab === 'favorites') {
         if (tabChanged) _buildSubTabs(_favSubTabs, _loadFavoritesSub);
         const subKey = localStorage.getItem('lastFavSub') || 'fav-videos';
         _loadFavoritesSub(subKey);
+    } else if (tab === 'watch-later') {
+        _hideSubTabs();
+        loadListPage('/api/profiles/watch-later?limit=200', 'Watch Later', {
+            showClear: true, removable: true, clearEndpoint: '/api/profiles/watch-later',
+            clearPrompt: 'Clear Watch Later?', keepTabs: true,
+        });
     } else if (tab === 'downloads') {
         _hideSubTabs();
         loadDownloadsPage();
@@ -1202,6 +1230,19 @@ async function playVideo(videoId, title, channel, duration, startTime) {
             if (typeof checkFavoriteStatus === 'function') checkFavoriteStatus(videoId);
         } else {
             favBtn.classList.add('hidden');
+        }
+    }
+
+    const watchLaterBtn = document.getElementById('watch-later-btn');
+    if (watchLaterBtn) {
+        if (typeof currentProfile !== 'undefined' && currentProfile) {
+            watchLaterBtn.classList.remove('hidden');
+            watchLaterBtn.dataset.saved = 'false';
+            watchLaterBtn.textContent = '+ Watch Later';
+            watchLaterBtn.classList.remove('favorited');
+            if (typeof checkWatchLaterStatus === 'function') checkWatchLaterStatus(videoId);
+        } else {
+            watchLaterBtn.classList.add('hidden');
         }
     }
 
