@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS profiles (
     subtitle_lang TEXT NOT NULL DEFAULT 'off',
     cookie_mode TEXT NOT NULL DEFAULT 'auto',
     exclusive_playback INTEGER NOT NULL DEFAULT 1,
+    dearrow_enabled INTEGER NOT NULL DEFAULT 0,
+    ryd_enabled INTEGER NOT NULL DEFAULT 0,
     created_at REAL NOT NULL
 );
 
@@ -123,6 +125,10 @@ def init_db():
             conn.execute("ALTER TABLE profiles ADD COLUMN cookie_mode TEXT NOT NULL DEFAULT 'auto'")
         if "exclusive_playback" not in cols:
             conn.execute("ALTER TABLE profiles ADD COLUMN exclusive_playback INTEGER NOT NULL DEFAULT 1")
+        if "dearrow_enabled" not in cols:
+            conn.execute("ALTER TABLE profiles ADD COLUMN dearrow_enabled INTEGER NOT NULL DEFAULT 0")
+        if "ryd_enabled" not in cols:
+            conn.execute("ALTER TABLE profiles ADD COLUMN ryd_enabled INTEGER NOT NULL DEFAULT 0")
         if "content_lang" not in cols:
             conn.execute("ALTER TABLE profiles ADD COLUMN content_lang TEXT NOT NULL DEFAULT 'auto'")
         if "content_region" not in cols:
@@ -254,6 +260,8 @@ def get_profile(profile_id: int) -> dict | None:
         "subtitle_lang": r["subtitle_lang"],
         "cookie_mode": r["cookie_mode"],
         "exclusive_playback": r["exclusive_playback"],
+        "dearrow_enabled": bool(r["dearrow_enabled"]),
+        "ryd_enabled": bool(r["ryd_enabled"]),
         "content_lang": r["content_lang"] if "content_lang" in r.keys() else "auto",
         "content_region": r["content_region"] if "content_region" in r.keys() else "auto",
         "summary_lang": r["summary_lang"] if "summary_lang" in r.keys() else "auto",
@@ -287,6 +295,8 @@ def create_profile(name: str, pin: str | None = None, avatar_color: str = "#cc00
         "subtitle_lang": "off",
         "cookie_mode": "auto",
         "exclusive_playback": 1,
+        "dearrow_enabled": False,
+        "ryd_enabled": False,
         "content_lang": "auto",
         "content_region": "auto",
         "summary_lang": "auto",
@@ -334,6 +344,8 @@ def update_profile(profile_id: int, name: str | None = None,
         "subtitle_lang": r["subtitle_lang"],
         "cookie_mode": r["cookie_mode"],
         "exclusive_playback": r["exclusive_playback"],
+        "dearrow_enabled": bool(r["dearrow_enabled"]),
+        "ryd_enabled": bool(r["ryd_enabled"]),
         "content_lang": r["content_lang"] if "content_lang" in r.keys() else "auto",
         "content_region": r["content_region"] if "content_region" in r.keys() else "auto",
         "summary_lang": r["summary_lang"] if "summary_lang" in r.keys() else "auto",
@@ -410,7 +422,8 @@ def verify_pin(profile_id: int, pin: str) -> bool:
 
 def update_preferences(profile_id: int, quality: int | None = None,
                        subtitle_lang: str | None = None, cookie_mode: str | None = None,
-                       exclusive_playback: int | None = None):
+                       exclusive_playback: int | None = None,
+                       dearrow_enabled: bool | None = None, ryd_enabled: bool | None = None):
     with _connect() as conn:
         if quality is not None:
             conn.execute("UPDATE profiles SET preferred_quality = ? WHERE id = ?", (quality, profile_id))
@@ -420,6 +433,10 @@ def update_preferences(profile_id: int, quality: int | None = None,
             conn.execute("UPDATE profiles SET cookie_mode = ? WHERE id = ?", (cookie_mode, profile_id))
         if exclusive_playback is not None:
             conn.execute("UPDATE profiles SET exclusive_playback = ? WHERE id = ?", (1 if exclusive_playback else 0, profile_id))
+        if dearrow_enabled is not None:
+            conn.execute("UPDATE profiles SET dearrow_enabled = ? WHERE id = ?", (1 if dearrow_enabled else 0, profile_id))
+        if ryd_enabled is not None:
+            conn.execute("UPDATE profiles SET ryd_enabled = ? WHERE id = ?", (1 if ryd_enabled else 0, profile_id))
 
 
 def update_content_lang(profile_id: int, lang: str):

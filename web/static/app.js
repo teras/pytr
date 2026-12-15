@@ -1250,6 +1250,7 @@ async function playVideo(videoId, title, channel, duration, startTime) {
         if (info.views) metaParts.push(`\ud83d\udc41 ${info.views}`);
         if (info.likes) metaParts.push(`\ud83d\udc4d ${info.likes}`);
         videoMeta.textContent = metaParts.join('  \u2022  ');
+        if (typeof window.initCommunityMetadata === 'function') window.initCommunityMetadata(videoId);
 
         if (info.description) {
             videoDescription.innerHTML = linkifyText(info.description);

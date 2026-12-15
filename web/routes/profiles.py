@@ -35,6 +35,8 @@ class UpdatePrefsReq(BaseModel):
     subtitle_lang: str | None = None
     cookie_mode: str | None = None
     exclusive_playback: int | None = None
+    dearrow_enabled: bool | None = None
+    ryd_enabled: bool | None = None
     content_lang: str | None = None
     content_region: str | None = None
     summary_lang: str | None = None
@@ -204,7 +206,8 @@ async def edit_profile(req: EditProfileReq, profile_id: int = Depends(require_pr
 
 @router.put("/preferences")
 async def update_preferences(req: UpdatePrefsReq, profile_id: int = Depends(require_profile)):
-    db.update_preferences(profile_id, req.quality, req.subtitle_lang, req.cookie_mode, req.exclusive_playback)
+    db.update_preferences(profile_id, req.quality, req.subtitle_lang, req.cookie_mode, req.exclusive_playback,
+                          req.dearrow_enabled, req.ryd_enabled)
     if req.content_lang is not None:
         db.update_content_lang(profile_id, req.content_lang)
     if req.content_region is not None:

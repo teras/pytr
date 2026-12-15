@@ -529,6 +529,7 @@ function createVideoCard(item) {
 }
 
 function attachCardListeners(container) {
+    if (typeof window.enhanceVideoCards === 'function') window.enhanceVideoCards(container);
     container.querySelectorAll('.video-card:not([data-attached])').forEach(card => {
         card.dataset.attached = 'true';
         const playlistId = card.dataset.playlistId;
@@ -720,6 +721,7 @@ function createRelatedCard(video) {
 }
 
 function attachRelatedListeners() {
+    if (typeof window.enhanceVideoCards === 'function') window.enhanceVideoCards(relatedVideos);
     relatedVideos.querySelectorAll('.related-card:not([data-attached])').forEach(card => {
         card.dataset.attached = 'true';
         const playlistId = card.dataset.playlistId;
@@ -834,6 +836,8 @@ function _renderQueue() {
             </div>
         </div>`;
     }).join('');
+
+    if (typeof window.enhanceVideoCards === 'function') window.enhanceVideoCards(queueList);
 
     // Attach click listeners
     queueList.querySelectorAll('.queue-item').forEach(item => {

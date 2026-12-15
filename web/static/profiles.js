@@ -752,6 +752,18 @@ function showEditProfileForm() {
                         <label class="pref-label">Summary language (TL;DW)</label>
                         ${_buildSearchableSelect('edit-summary-lang', _SUMMARY_LANGS, currentProfile.summary_lang || 'auto', 4)}
                     </div>
+                    <div class="edit-pin-section community-preferences">
+                        <label class="edit-pin-label">
+                            <input type="checkbox" id="edit-dearrow" ${currentProfile.dearrow_enabled ? 'checked' : ''}>
+                            DeArrow titles and thumbnails
+                        </label>
+                        <p class="settings-hint community-pref-description">Replace clickbait with trusted community submissions from <a href="https://dearrow.ajay.app/" target="_blank" rel="noopener">DeArrow</a>.</p>
+                        <label class="edit-pin-label">
+                            <input type="checkbox" id="edit-ryd" ${currentProfile.ryd_enabled ? 'checked' : ''}>
+                            Return YouTube Dislike estimates
+                        </label>
+                        <p class="settings-hint community-pref-description">Show estimated dislikes based on archived data and extension user votes, with attribution to <a href="https://returnyoutubedislike.com/" target="_blank" rel="noopener">Return YouTube Dislike</a>.</p>
+                    </div>
                     ${window._cookiesAvailable ? `<div class="edit-pin-section">
                         <div class="cookie-toggle-row">
                             <span class="cookie-toggle-label">Cookies</span>
@@ -909,6 +921,21 @@ function showEditProfileForm() {
             currentProfile.summary_lang = newSummaryLang;
             localStorage.setItem('summaryLang', newSummaryLang);
             savePreference('summary_lang', newSummaryLang);
+        }
+
+        const newDeArrow = modal.querySelector('#edit-dearrow').checked;
+        const newRyd = modal.querySelector('#edit-ryd').checked;
+        const communityChanged = newDeArrow !== !!currentProfile.dearrow_enabled || newRyd !== !!currentProfile.ryd_enabled;
+        if (newDeArrow !== !!currentProfile.dearrow_enabled) {
+            currentProfile.dearrow_enabled = newDeArrow;
+            await savePreference('dearrow_enabled', newDeArrow);
+        }
+        if (newRyd !== !!currentProfile.ryd_enabled) {
+            currentProfile.ryd_enabled = newRyd;
+            await savePreference('ryd_enabled', newRyd);
+        }
+        if (communityChanged && typeof window.refreshCommunityEnhancements === 'function') {
+            window.refreshCommunityEnhancements();
         }
 
         if (form._cleanupEmojiListener) form._cleanupEmojiListener();
@@ -1584,7 +1611,7 @@ function savePreference(key, value) {
     if (!currentProfile) return;
     const body = {};
     body[key] = value;
-    fetch('/api/profiles/preferences', {
+    return fetch('/api/profiles/preferences', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
