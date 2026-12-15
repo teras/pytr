@@ -19,20 +19,45 @@ Open http://localhost:8000 — the discovery service enables TV apps to auto-det
 
 ## ✨ Features
 
-- 🔍 Search YouTube videos with infinite scroll
-- 📺 Channel browsing, playlists, and related videos
-- 📡 Adaptive streaming (DASH up to 4K, HLS fallback for multi-audio)
-- 💬 Subtitle support (manual and auto-captions)
+### Discovery and library
+
+- 🔍 YouTube search with infinite scroll and filters for videos, playlists, and mixes
+- 🧭 Discover feed with gaming, news, sports, live, and music categories
+- 🌍 Per-profile content language and region preferences
+- 📺 Channel browsing, channel playlists, related videos, and followed channels
+- 🔔 Per-profile subscriptions feed that merges public YouTube RSS uploads without an account or API key, with watched badges and All/Unwatched/Watched filters
+- 📋 Playlist and mix queues with automatic advancement
+- ⏯️ Continue Watching with progress bars, remaining time, and resume positions
+- 🕒 Watch Later with per-profile saved videos and player controls
+- ⭐ Personal favorites for videos, playlists, mixes, and live streams
+- 🕘 Per-profile watch history with resume positions
+
+### Playback and downloads
+
+- 📡 Adaptive streaming with DASH up to 4K and HLS fallback for multi-audio
+- 🎬 Quality selection, theater mode, and fullscreen playback
+- 💬 Manual and automatic subtitles with per-profile language preferences
 - 🌐 Multi-audio language switching
-- 👥 Netflix-style profiles with watch history, favorites, and per-profile preferences
-- ⭐ Personal favorites — save videos, playlists, mixes, and live streams per profile
-- 🛡️ SponsorBlock — auto-skip sponsors, intros, outros, and more with per-profile category preferences
-- 📲 Remote control — pair devices over WebSocket to control playback from your phone or another browser
+- 🎞️ Chapters and storyboard thumbnails for seeking
+- 🛡️ SponsorBlock with per-profile category preferences for sponsors, intros, outros, and more
+- 🏷️ Optional [DeArrow](https://dearrow.ajay.app/) community titles and thumbnails
+- 👎 Optional [Return YouTube Dislike](https://returnyoutubedislike.com/) estimates with clear attribution
+- 🕶️ Private mode that prevents playback from being saved to watch history
+- ⬇️ Maximum-quality MKV video, audio-only, and subtitle VTT downloads
+- 📚 Background playlist downloads with progress, cancellation, and per-video files
+- 📝 TL;DW prompts generated from video transcripts, ready to copy or open in an AI service
+
+### Profiles, recommendations, and devices
+
+- 👥 Netflix-style profiles with separate history, favorites, and preferences
 - 🔒 Password-protected access with optional per-profile PIN lock
+- ✨ Optional [For You sidecar](foryou/README.md) with personalized recommendations, local or remote LLM backends, and per-profile privacy modes
+- 📲 Remote control over WebSocket from a phone or another browser
+- 📡 YouTube Lounge support for pairing through the YouTube app's "Link with TV code"
 - 🖼️ Embeddable player for use with LibRedirect
-- 🍪 YouTube cookie support for age-restricted content
-- 📱 Mobile-friendly responsive interface — install as an app via your browser's "Add to Home Screen"
-- 📺 TV apps for Android TV and LG webOS with auto-discovery
+- 🍪 YouTube cookie support for age-restricted content, with optional automatic cookie refresh
+- 📱 Mobile-friendly responsive interface, installable through the browser's "Add to Home Screen"
+- 📺 Android TV and LG webOS apps with automatic server discovery
 
 ## 🔧 Building from Source
 
@@ -46,6 +71,10 @@ docker compose up -d
 On first launch, a setup wizard will guide you through creating an admin profile and setting the app password.
 
 Data is persisted in `./data/` (SQLite database with profiles, history, favorites, and settings).
+
+Playlist downloads run in the background and persist across server restarts. Open the **Downloads** tab to follow progress, cancel remaining items, download completed files, or delete a job and its files. Playlist files and job state are stored in `./data/downloads/`.
+
+DeArrow and Return YouTube Dislike are separate per-profile options under **Edit profile → Playback**, and both are disabled by default. Requests go through the PYTR server and are cached. DeArrow replacements use trusted community submissions and fall back to the original title or thumbnail when unavailable. RYD dislike counts are always labelled as estimates because YouTube hid public dislike counts in 2021; the estimate combines archived data and votes from extension users.
 
 ## 🔗 Browser Extension (Redirect YouTube → PYTR)
 

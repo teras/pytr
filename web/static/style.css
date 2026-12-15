@@ -202,6 +202,30 @@ h1 {
 #list-tabs {
     display: flex;
     gap: 0;
+    overflow-x: auto;
+}
+
+#list-tabs .list-tab {
+    white-space: nowrap;
+}
+
+.subscriptions-empty,
+.subscriptions-warning {
+    grid-column: 1 / -1;
+    padding: 16px;
+    color: var(--color-text-muted);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.subscriptions-empty {
+    text-align: center;
+    padding: 48px 20px;
+}
+
+.subscriptions-warning {
+    color: #d8a74a;
+    padding-bottom: 0;
 }
 
 #clear-list-btn {

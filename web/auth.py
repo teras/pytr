@@ -566,6 +566,11 @@ async def favorites_page(request: Request):
     return _serve_spa(request)
 
 
+@router.get("/subscriptions")
+async def subscriptions_page(request: Request):
+    return _serve_spa(request)
+
+
 @router.get("/watch-later")
 async def watch_later_page(request: Request):
     return _serve_spa(request)

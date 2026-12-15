@@ -669,6 +669,15 @@ const _favSubTabs = [
     { key: 'fav-channels', label: 'Channels' },
 ];
 
+const _subscriptionFilters = [
+    { key: 'all', label: 'All' },
+    { key: 'unwatched', label: 'Unwatched' },
+    { key: 'watched', label: 'Watched' },
+];
+let _subscriptionsRawResults = [];
+let _subscriptionsErrors = [];
+let _subscriptionsChannelCount = 0;
+
 let _currentMainTab = null;
 
 function _buildSubTabs(items, onSelect) {
@@ -733,6 +742,11 @@ function _loadMainTab(tab) {
         if (tabChanged) _buildSubTabs(_favSubTabs, _loadFavoritesSub);
         const subKey = localStorage.getItem('lastFavSub') || 'fav-videos';
         _loadFavoritesSub(subKey);
+    } else if (tab === 'subscriptions') {
+        _buildSubTabs(_subscriptionFilters, _setSubscriptionFilter);
+        const filter = localStorage.getItem('lastSubscriptionFilter') || 'all';
+        _activateSubTab(filter);
+        loadSubscriptionsPage();
     } else if (tab === 'watch-later') {
         _hideSubTabs();
         loadListPage('/api/profiles/watch-later?limit=200', 'Watch Later', {
@@ -787,6 +801,112 @@ async function _loadTrendingContent(category) {
         }
     } catch (err) {
         videoGrid.innerHTML = `<p class="error">Error: ${escapeHtml(err.message)}</p>`;
+    }
+}
+
+async function loadSubscriptionsPage() {
+    if (typeof _removeChannelTabs === 'function') _removeChannelTabs();
+    if (typeof _removeFilterToggles === 'function') _removeFilterToggles();
+    _removeFavFilterToggles();
+    listHeader.classList.remove('hidden');
+    clearListBtn.classList.add('hidden');
+    videoGrid.innerHTML = '<div class="loading-more"><div class="loading-spinner"></div></div>';
+    noResults.classList.add('hidden');
+    loadMoreContainer.classList.add('hidden');
+    const gen = ++_listGeneration;
+    loadMoreObserver.disconnect();
+    searchInput.value = '';
+
+    try {
+        const resp = await fetch('/api/subscriptions');
+        const data = await resp.json();
+        if (gen !== _listGeneration) return;
+        if (!resp.ok) throw new Error('Failed to load subscriptions');
+        _subscriptionsRawResults = data.results || [];
+        _subscriptionsErrors = data.errors || [];
+        _subscriptionsChannelCount = data.channel_count || 0;
+        _renderSubscriptionsFiltered();
+    } catch (err) {
+        if (gen !== _listGeneration) return;
+        videoGrid.innerHTML = `<p class="error">Error: ${escapeHtml(err.message)}</p>`;
+    }
+}
+
+function _setSubscriptionFilter(filter) {
+    localStorage.setItem('lastSubscriptionFilter', filter);
+    _activateSubTab(filter);
+    _renderSubscriptionsFiltered();
+}
+
+function _renderSubscriptionsFiltered() {
+    const filter = localStorage.getItem('lastSubscriptionFilter') || 'all';
+    const watchedCount = _subscriptionsRawResults.filter(item => item.watched).length;
+    const counts = {
+        all: _subscriptionsRawResults.length,
+        watched: watchedCount,
+        unwatched: _subscriptionsRawResults.length - watchedCount,
+    };
+    subTabs.querySelectorAll('.sub-tab').forEach(btn => {
+        const filterConfig = _subscriptionFilters.find(item => item.key === btn.dataset.subtab);
+        const label = filterConfig ? filterConfig.label : btn.dataset.subtab;
+        btn.textContent = `${label} (${counts[btn.dataset.subtab] || 0})`;
+    });
+    const items = _subscriptionsRawResults.filter(item => {
+        if (filter === 'watched') return item.watched;
+        if (filter === 'unwatched') return !item.watched;
+        return true;
+    });
+
+    if (items.length === 0) {
+        let message = filter === 'watched' ? 'No watched uploads.'
+                    : filter === 'unwatched' ? 'No unwatched uploads.' : 'No recent uploads found.';
+        if (!_subscriptionsChannelCount) {
+            message = 'No saved channels yet. Save a channel from its page to build your subscriptions feed.';
+        } else if (!_subscriptionsRawResults.length && _subscriptionsErrors.length) {
+            message = 'The channel feeds could not be loaded. Try again shortly.';
+        }
+        videoGrid.innerHTML = `<div class="subscriptions-empty">${escapeHtml(message)}</div>`;
+        return;
+    }
+
+    renderVideos(items);
+    videoGrid.querySelectorAll('.video-card').forEach(card => {
+        const item = _subscriptionsRawResults.find(video => video.id === card.dataset.id);
+        if (!item) return;
+        const btn = document.createElement('button');
+        btn.className = `subscription-watched-btn${item.watched ? ' active' : ''}`;
+        btn.textContent = item.watched ? '✓' : '+';
+        btn.title = item.watched ? 'Mark as unwatched' : 'Mark as watched';
+        btn.addEventListener('click', async event => {
+            event.preventDefault();
+            event.stopPropagation();
+            btn.disabled = true;
+            try {
+                const resp = await fetch(`/api/profiles/watched/${encodeURIComponent(item.id)}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        watched: !item.watched,
+                        title: item.title,
+                        channel: item.channel,
+                        thumbnail: item.thumbnail,
+                        duration: item.duration || 0,
+                        duration_str: item.duration_str || '',
+                    }),
+                });
+                if (!resp.ok) throw new Error();
+                item.watched = !item.watched;
+                _renderSubscriptionsFiltered();
+            } catch (e) {
+                btn.disabled = false;
+                nativeAlert('Failed to update watched state');
+            }
+        });
+        card.appendChild(btn);
+    });
+    if (_subscriptionsErrors.length) {
+        const warning = `${_subscriptionsErrors.length} channel feed${_subscriptionsErrors.length === 1 ? '' : 's'} could not be loaded.`;
+        videoGrid.insertAdjacentHTML('afterbegin', `<div class="subscriptions-warning">${escapeHtml(warning)}</div>`);
     }
 }
 
