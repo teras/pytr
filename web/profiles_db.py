@@ -44,7 +44,6 @@ CREATE TABLE IF NOT EXISTS watch_history (
     duration_str TEXT NOT NULL DEFAULT '',
     watched_at REAL NOT NULL,
     position REAL NOT NULL DEFAULT 0,
-    watched INTEGER NOT NULL DEFAULT 1,
     UNIQUE(profile_id, video_id)
 );
 
@@ -180,8 +179,11 @@ def init_db():
         if "timezone" not in cols:
             conn.execute("ALTER TABLE profiles ADD COLUMN timezone TEXT")
         wh_cols = [r[1] for r in conn.execute("PRAGMA table_info(watch_history)").fetchall()]
-        if "watched" not in wh_cols:
-            conn.execute("ALTER TABLE watch_history ADD COLUMN watched INTEGER NOT NULL DEFAULT 1")
+        if "watched" in wh_cols:
+            # Watched is now simply "present in watch_history": entries explicitly
+            # marked unwatched under the old flag are not watched, so drop them.
+            conn.execute("DELETE FROM watch_history WHERE watched = 0")
+            conn.execute("ALTER TABLE watch_history DROP COLUMN watched")
         if "channel_id" not in wh_cols:
             conn.execute("ALTER TABLE watch_history ADD COLUMN channel_id TEXT")
         fav_cols = [r[1] for r in conn.execute("PRAGMA table_info(favorites)").fetchall()]
@@ -477,22 +479,23 @@ def update_sb_prefs(profile_id: int, prefs_json: str):
 
 def save_position(profile_id: int, video_id: str, position: float,
                    title: str = "", channel: str = "", thumbnail: str = "",
-                   duration: int = 0, duration_str: str = ""):
+                   duration: int = 0, duration_str: str = "", channel_id: str = ""):
     now = time.time()
     with _connect() as conn:
         conn.execute(
-            """INSERT INTO watch_history (profile_id, video_id, title, channel, thumbnail, duration, duration_str, watched_at, position)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """INSERT INTO watch_history (profile_id, video_id, title, channel, thumbnail, duration, duration_str,
+                   watched_at, position, channel_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))
                ON CONFLICT(profile_id, video_id) DO UPDATE SET
+                   channel_id = COALESCE(excluded.channel_id, watch_history.channel_id),
                    title = CASE WHEN excluded.title = '' THEN watch_history.title ELSE excluded.title END,
                    channel = CASE WHEN excluded.channel = '' THEN watch_history.channel ELSE excluded.channel END,
                    thumbnail = CASE WHEN excluded.thumbnail = '' THEN watch_history.thumbnail ELSE excluded.thumbnail END,
                    duration = CASE WHEN excluded.duration = 0 THEN watch_history.duration ELSE excluded.duration END,
                    duration_str = CASE WHEN excluded.duration_str = '' THEN watch_history.duration_str ELSE excluded.duration_str END,
                    watched_at = excluded.watched_at,
-                   position = excluded.position,
-                   watched = 1""",
-            (profile_id, video_id, title, channel, thumbnail, duration, duration_str, now, position),
+                   position = excluded.position""",
+            (profile_id, video_id, title, channel, thumbnail, duration, duration_str, now, position, channel_id),
         )
 
 
@@ -515,58 +518,17 @@ def get_watch_history(profile_id: int, limit: int = 50, offset: int = 0) -> list
     return [dict(r) for r in rows]
 
 
-def get_continue_watching(profile_id: int, limit: int = 50) -> list[dict]:
-    with _connect() as conn:
-        rows = conn.execute(
-            "SELECT video_id, title, channel, thumbnail, duration, duration_str, watched_at, position "
-            "FROM watch_history WHERE profile_id = ? AND watched = 1 AND position > 5 "
-            "AND duration > 0 AND position < duration * 0.95 "
-            "ORDER BY watched_at DESC LIMIT ?",
-            (profile_id, limit),
-        ).fetchall()
-    return [dict(r) for r in rows]
-
-
 def get_watched_video_ids(profile_id: int, video_ids: list[str]) -> set[str]:
     if not video_ids:
         return set()
     placeholders = ",".join("?" for _ in video_ids)
     with _connect() as conn:
         rows = conn.execute(
-            f"SELECT video_id FROM watch_history WHERE profile_id = ? AND watched = 1 "
+            f"SELECT video_id FROM watch_history WHERE profile_id = ? "
             f"AND video_id IN ({placeholders})",
             (profile_id, *video_ids),
         ).fetchall()
     return {r["video_id"] for r in rows}
-
-
-def set_watched_state(profile_id: int, video_id: str, watched: bool,
-                      title: str = "", channel: str = "", thumbnail: str = "",
-                      duration: int = 0, duration_str: str = "") -> bool:
-    now = time.time()
-    with _connect() as conn:
-        if not watched:
-            cur = conn.execute(
-                "UPDATE watch_history SET watched = 0, position = 0 WHERE profile_id = ? AND video_id = ?",
-                (profile_id, video_id),
-            )
-            return cur.rowcount > 0
-        conn.execute(
-            """INSERT INTO watch_history (profile_id, video_id, title, channel, thumbnail, duration,
-                   duration_str, watched_at, position, watched)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1)
-               ON CONFLICT(profile_id, video_id) DO UPDATE SET
-                   title = CASE WHEN excluded.title = '' THEN watch_history.title ELSE excluded.title END,
-                   channel = CASE WHEN excluded.channel = '' THEN watch_history.channel ELSE excluded.channel END,
-                   thumbnail = CASE WHEN excluded.thumbnail = '' THEN watch_history.thumbnail ELSE excluded.thumbnail END,
-                   duration = CASE WHEN excluded.duration = 0 THEN watch_history.duration ELSE excluded.duration END,
-                   duration_str = CASE WHEN excluded.duration_str = '' THEN watch_history.duration_str ELSE excluded.duration_str END,
-                   watched_at = excluded.watched_at,
-                   position = 0,
-                   watched = 1""",
-            (profile_id, video_id, title, channel, thumbnail, duration, duration_str, now),
-        )
-    return True
 
 
 def clear_watch_history(profile_id: int):
@@ -587,11 +549,12 @@ def clear_favorites(profile_id: int):
 def get_watch_later(profile_id: int, limit: int = 200, offset: int = 0) -> list[dict]:
     with _connect() as conn:
         rows = conn.execute(
-            "SELECT video_id, title, channel, thumbnail, duration, duration_str, added_at "
+            "SELECT video_id, title, channel, thumbnail, duration, duration_str, added_at, "
+            "EXISTS(SELECT 1 FROM watch_history h WHERE h.profile_id = watch_later.profile_id AND h.video_id = watch_later.video_id) AS watched "
             "FROM watch_later WHERE profile_id = ? ORDER BY added_at DESC LIMIT ? OFFSET ?",
             (profile_id, limit, offset),
         ).fetchall()
-    return [dict(r) for r in rows]
+    return [{**dict(r), "watched": bool(r["watched"])} for r in rows]
 
 
 def add_watch_later(profile_id: int, video_id: str, title: str = "", channel: str = "",
@@ -685,18 +648,20 @@ def get_favorites(profile_id: int, limit: int = 50, offset: int = 0,
         if item_type:
             rows = conn.execute(
                 "SELECT video_id, title, channel, thumbnail, duration, duration_str, added_at, "
-                "item_type, playlist_id, first_video_id, video_count "
+                "item_type, playlist_id, first_video_id, video_count, "
+                "EXISTS(SELECT 1 FROM watch_history h WHERE h.profile_id = favorites.profile_id AND h.video_id = favorites.video_id) AS watched "
                 "FROM favorites WHERE profile_id = ? AND item_type = ? ORDER BY added_at DESC LIMIT ? OFFSET ?",
                 (profile_id, item_type, limit, offset),
             ).fetchall()
         else:
             rows = conn.execute(
                 "SELECT video_id, title, channel, thumbnail, duration, duration_str, added_at, "
-                "item_type, playlist_id, first_video_id, video_count "
+                "item_type, playlist_id, first_video_id, video_count, "
+                "EXISTS(SELECT 1 FROM watch_history h WHERE h.profile_id = favorites.profile_id AND h.video_id = favorites.video_id) AS watched "
                 "FROM favorites WHERE profile_id = ? ORDER BY added_at DESC LIMIT ? OFFSET ?",
                 (profile_id, limit, offset),
             ).fetchall()
-    return [dict(r) for r in rows]
+    return [{**dict(r), "watched": bool(r["watched"])} for r in rows]
 
 
 # ── Followed Channels ────────────────────────────────────────────────────────
@@ -782,10 +747,27 @@ def set_app_password(password: str):
 # ── Long-term cleanup ───────────────────────────────────────────────────────
 
 def cleanup_old_history(max_age_days: int = 90):
-    """Delete watch history entries older than max_age_days."""
+    """Delete watch history entries older than max_age_days.
+
+    Entries still relevant to the profile's lists are kept forever, so the
+    Watched state of Favorites, Watch Later and followed-channel uploads never
+    silently resets. Legacy rows without channel_id match by channel name.
+    """
     cutoff = time.time() - max_age_days * 86400
     with _connect() as conn:
-        cur = conn.execute("DELETE FROM watch_history WHERE watched_at < ?", (cutoff,))
+        cur = conn.execute(
+            """DELETE FROM watch_history WHERE watched_at < ?
+               AND NOT EXISTS (SELECT 1 FROM favorites f
+                               WHERE f.profile_id = watch_history.profile_id AND f.video_id = watch_history.video_id)
+               AND NOT EXISTS (SELECT 1 FROM watch_later w
+                               WHERE w.profile_id = watch_history.profile_id AND w.video_id = watch_history.video_id)
+               AND NOT EXISTS (SELECT 1 FROM followed_channels c
+                               WHERE c.profile_id = watch_history.profile_id
+                                 AND (c.channel_id = watch_history.channel_id
+                                      OR (watch_history.channel_id IS NULL AND watch_history.channel != ''
+                                          AND c.channel_name = watch_history.channel)))""",
+            (cutoff,),
+        )
         if cur.rowcount:
             log.info(f"Cleaned {cur.rowcount} watch history entries older than {max_age_days} days")
 

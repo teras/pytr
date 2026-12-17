@@ -275,8 +275,20 @@ async def _handle_state(sender_ck: str, data: dict):
 
     _device_states[sender_ck] = state
 
-    # Save position to DB (throttled)
-    _save_position_from_state(sender_ck, state)
+    # The player's eye toggles Watched through the same ordered WebSocket as
+    # the position saves, so no earlier in-flight save can undo it.
+    video_id = state.get("videoId")
+    same_video = bool(old_state) and old_state.get("videoId") == video_id
+    was_private = same_video and bool(old_state.get("private"))
+    if video_id and state.get("private") and not was_private:
+        profile_id = _profile_for_conn(sender_ck)
+        if profile_id:
+            profiles_db.delete_history_entry(profile_id, video_id)
+    elif video_id and was_private and not state.get("private"):
+        _save_position_from_state(sender_ck, state, force=True)
+    else:
+        # Save position to DB (throttled)
+        _save_position_from_state(sender_ck, state)
 
     # Forward to all paired remotes
     for remote_ck, target_ck in _pairings.items():
@@ -295,30 +307,41 @@ async def _handle_state(sender_ck: str, data: dict):
             log.warning(f"Lounge state callback error: {e}")
 
 
-def _save_position_from_state(conn_key: str, state: dict):
-    """Save playback position to DB, throttled to every 5 seconds."""
+def _profile_for_conn(conn_key: str) -> int | None:
+    token = _conn_to_token.get(conn_key)
+    return _token_to_profile.get(token) if token else None
+
+
+def _save_position_from_state(conn_key: str, state: dict, force: bool = False):
+    """Save playback position to DB, throttled to every 5 seconds.
+
+    force: explicit "put back in Watched" - skip the throttle and the 5s
+    minimum, recording the video even before real playback.
+    """
     if state.get("private"):
         return
-    token = _conn_to_token.get(conn_key)
-    profile_id = _token_to_profile.get(token) if token else None
+    profile_id = _profile_for_conn(conn_key)
     if not profile_id:
         return
 
     video_id = state.get("videoId")
-    current_time = state.get("currentTime", 0)
-    duration = state.get("duration", 0)
-    if not video_id or not current_time:
+    current_time = state.get("currentTime", 0) or 0
+    duration = state.get("duration", 0) or 0
+    if not video_id or (not current_time and not force):
         return
 
     now = time.time()
     last_save = _last_position_save.get(conn_key, 0)
-    if now - last_save < _POSITION_SAVE_INTERVAL:
+    if not force and now - last_save < _POSITION_SAVE_INTERVAL:
         return
 
     _last_position_save[conn_key] = now
 
     title = state.get("title", "")
     channel = state.get("channel", "")
+    channel_id = state.get("channelId", "")
+    if not isinstance(channel_id, str) or len(channel_id) > 64:
+        channel_id = ""
     thumbnail = state.get("thumbnail", "")
     dur_int = int(duration) if duration else 0
     # Format duration string
@@ -331,12 +354,13 @@ def _save_position_from_state(conn_key: str, state: dict):
     # Near end → mark as watched (position 0) but preserve metadata
     if duration > 0 and (current_time > duration - 30 or current_time / duration > 0.95):
         profiles_db.save_position(profile_id, video_id, 0,
-                                  title, channel, thumbnail, dur_int, dur_str)
+                                  title, channel, thumbnail, dur_int, dur_str, channel_id)
         return
 
-    if current_time > 5:
-        profiles_db.save_position(profile_id, video_id, round(current_time, 1),
-                                  title, channel, thumbnail, dur_int, dur_str)
+    if current_time > 5 or force:
+        position = round(current_time, 1) if current_time > 5 else 0
+        profiles_db.save_position(profile_id, video_id, position,
+                                  title, channel, thumbnail, dur_int, dur_str, channel_id)
 
 
 # ── REST endpoints ──────────────────────────────────────────────────────────

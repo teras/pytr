@@ -519,7 +519,8 @@ function createVideoCard(item) {
     const progress = Math.max(0, Math.min(100, Number(item.progress) || 0));
     const progressBar = progress > 0
         ? `<div class="watch-progress"><span style="width:${progress}%"></span></div>` : '';
-    const watchedBadge = item.watched === true ? '<span class="watched-badge">Watched</span>' : '';
+    const watchedBadge = item.watched === true
+        ? '<span class="watched-badge" title="Watched"><svg width="14" height="14"><use href="#eye-open"/></svg></span>' : '';
     return `<a class="video-card" href="/watch?v=${escapeAttr(item.id)}" data-id="${escapeAttr(item.id)}" data-title="${escapeAttr(item.title)}" data-channel="${escapeAttr(item.channel || '')}" data-duration="${item.duration || 0}" data-start-time="${item.start_time || 0}">
         <div class="thumbnail-container">
             <img src="${escapeAttr(item.thumbnail)}" alt="${escapeHtml(item.title)}" loading="lazy">
@@ -943,6 +944,7 @@ function cacheListView() {
         headerTitle: listTitle.textContent,
         searchRawResults: _searchRawResults,
         focusedVideoId,
+        scrollY: window.scrollY,
     };
 }
 

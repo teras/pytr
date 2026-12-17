@@ -25,12 +25,11 @@ Open http://localhost:8000 — the discovery service enables TV apps to auto-det
 - 🧭 Discover feed with gaming, news, sports, live, and music categories
 - 🌍 Per-profile content language and region preferences
 - 📺 Channel browsing, channel playlists, related videos, and followed channels
-- 🔔 Per-profile subscriptions feed that merges public YouTube RSS uploads without an account or API key, with watched badges and All/Unwatched/Watched filters
+- 🔔 Per-profile subscriptions feed that merges public YouTube RSS uploads without an account or API key, with watched badges and a show/hide watched switch
 - 📋 Playlist and mix queues with automatic advancement
-- ⏯️ Continue Watching with progress bars, remaining time, and resume positions
-- 🕒 Watch Later with per-profile saved videos and player controls
-- ⭐ Personal favorites for videos, playlists, mixes, and live streams
-- 🕘 Per-profile watch history with resume positions
+- 🕒 Watch Later with per-profile saved videos, player controls, and a show/hide watched switch
+- ⭐ Personal favorites for videos, playlists, mixes, and live streams, with a show/hide watched switch
+- 🕘 Per-profile Watched list (every played video) with resume positions; the player's eye button removes the current video from it
 
 ### Playback and downloads
 
@@ -42,7 +41,6 @@ Open http://localhost:8000 — the discovery service enables TV apps to auto-det
 - 🛡️ SponsorBlock with per-profile category preferences for sponsors, intros, outros, and more
 - 🏷️ Optional [DeArrow](https://dearrow.ajay.app/) community titles and thumbnails
 - 👎 Optional [Return YouTube Dislike](https://returnyoutubedislike.com/) estimates with clear attribution
-- 🕶️ Private mode that prevents playback from being saved to watch history
 - ⬇️ Maximum-quality MKV video, audio-only, and subtitle VTT downloads
 - 📚 Background playlist downloads with progress, cancellation, and per-video files
 - 📝 TL;DW prompts generated from video transcripts, ready to copy or open in an AI service
@@ -70,9 +68,9 @@ docker compose up -d
 
 On first launch, a setup wizard will guide you through creating an admin profile and setting the app password.
 
-Data is persisted in `./data/` (SQLite database with profiles, history, favorites, and settings).
+Data is persisted in `./data/` (SQLite database with profiles, history, favorites, and settings). To keep it elsewhere, for example outside a synced folder, set `PYTR_DATA_DIR` to an absolute path in `.env`; docker compose and `extract-cookies.py` both use it. The paths below are relative to that directory.
 
-Playlist downloads run in the background and persist across server restarts. Open the **Downloads** tab to follow progress, cancel remaining items, download completed files, or delete a job and its files. Playlist files and job state are stored in `./data/downloads/`.
+Playlist downloads run in the background and persist across server restarts. The **Downloads** tab appears when there are playlist jobs to manage, so you can follow progress, cancel remaining items, download completed files, or delete a job and its files. It is hidden again after the last job is deleted. Playlist files and job state are stored in `./data/downloads/`.
 
 DeArrow and Return YouTube Dislike are separate per-profile options under **Edit profile → Playback**, and both are disabled by default. Requests go through the PYTR server and are cached. DeArrow replacements use trusted community submissions and fall back to the original title or thumbnail when unavailable. RYD dislike counts are always labelled as estimates because YouTube hid public dislike counts in 2021; the estimate combines archived data and votes from extension users.
 

@@ -5,6 +5,23 @@ let _downloadsTimer = null;
 let _downloadsGeneration = 0;
 const _expandedDownloadJobs = new Set();
 
+function _setDownloadsTabVisible(visible) {
+    const tab = document.querySelector('.list-tab[data-tab="downloads"]');
+    if (tab) tab.classList.toggle('hidden', !visible);
+}
+
+async function refreshDownloadsTab() {
+    _setDownloadsTabVisible(false);
+    try {
+        const resp = await fetch('/api/downloads/jobs');
+        if (!resp.ok) return;
+        const jobs = await resp.json();
+        _setDownloadsTabVisible(jobs.length > 0);
+    } catch (err) {
+        console.error('Failed to check downloads:', err);
+    }
+}
+
 function refreshDownloadMenu() {
     const tracks = typeof subtitleTracks !== 'undefined' ? subtitleTracks : [];
     const queue = typeof window._getQueue === 'function' ? window._getQueue() : null;
@@ -37,6 +54,7 @@ async function startPlaylistDownload(playlistId, kind) {
         });
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.detail || 'Could not start playlist download');
+        _setDownloadsTabVisible(true);
         await nativeAlert(`Started downloading ${data.total} playlist items. Follow the progress in the Downloads tab.`);
     } catch (err) {
         await nativeAlert(err.message);
@@ -172,11 +190,12 @@ async function loadDownloadsPage(quiet = false) {
             return detailResp.ok ? detailResp.json() : job;
         }));
         if (generation !== _downloadsGeneration || _currentMainTab !== 'downloads') return;
+        _setDownloadsTabVisible(jobs.length > 0);
         if (!jobs.length) {
-            videoGrid.innerHTML = '<div class="downloads-empty">No playlist downloads yet.</div>';
-        } else {
-            _renderDownloadJobs(jobs);
+            _switchMainTab('discover');
+            return;
         }
+        _renderDownloadJobs(jobs);
         if (_downloadsTimer) clearInterval(_downloadsTimer);
         if (jobs.some(job => job.status === 'queued' || job.status === 'running')) {
             _downloadsTimer = setInterval(() => {

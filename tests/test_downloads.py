@@ -13,6 +13,7 @@ os.environ["PYTR_DOWNLOADS_DIR"] = tempfile.mkdtemp(prefix="pytr-download-import
 
 import download_jobs
 from download_jobs import DownloadStore
+from routes import download as download_routes
 from routes.download import _find_subtitle, _sanitize_filename
 
 
@@ -176,6 +177,30 @@ class DownloadWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "cancelled")
         self.assertTrue(all(item["status"] == "cancelled" for item in result["items"]))
 
+
+
+class ChunkedDownloadProgressTests(unittest.IsolatedAsyncioTestCase):
+    async def test_progress_counts_written_bytes_once(self):
+        chunk = download_routes._PROXY_CHUNK
+        total = chunk * 2 + 100
+
+        class Resp:
+            def __init__(self, lo, hi):
+                self.content = b"x" * (min(hi, total - 1) - lo + 1)
+                self.status_code = 206
+                self.headers = {"content-range": f"bytes {lo}-{min(hi, total - 1)}/{total}"}
+
+        async def fake_fetch(url, lo, hi):
+            return Resp(lo, hi)
+
+        reports = []
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(download_routes, "_fetch_chunk", fake_fetch):
+            path = Path(temp) / "out.bin"
+            await download_routes._download_to_file("https://x", path, lambda done, size: reports.append((done, size)))
+            self.assertEqual(path.stat().st_size, total)
+        self.assertEqual(reports[-1], (total, total))
+        self.assertTrue(all(done <= size for done, size in reports))
 
 if __name__ == "__main__":
     unittest.main()

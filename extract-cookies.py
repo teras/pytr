@@ -20,7 +20,22 @@ import sys
 import tempfile
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-OUTPUT_FILE = os.path.join(SCRIPT_DIR, "data", "cookies.txt")
+
+
+def _data_dir():
+    """PYTR_DATA_DIR from the environment or .env (as docker compose sees it), else ./data."""
+    value = os.environ.get("PYTR_DATA_DIR")
+    env_file = os.path.join(SCRIPT_DIR, ".env")
+    if not value and os.path.isfile(env_file):
+        with open(env_file) as f:
+            for line in f:
+                key, sep, val = line.strip().partition("=")
+                if sep and key.strip() == "PYTR_DATA_DIR":
+                    value = val.strip().strip("'\"")
+    return value or os.path.join(SCRIPT_DIR, "data")
+
+
+OUTPUT_FILE = os.path.join(_data_dir(), "cookies.txt")
 DOMAIN_PATTERN = re.compile(r"\.(youtube\.com|google\.com)\t")
 
 # (display_name, yt-dlp name, executable candidates, launch args builder)

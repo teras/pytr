@@ -343,6 +343,7 @@ async function checkProfile() {
             profileOverlay.innerHTML = '';
             profileOverlay.classList.add('hidden');
             setMainContentVisible(true);
+            if (typeof refreshDownloadsTab === 'function') await refreshDownloadsTab();
             handleInitialRoute();
             if (typeof connectWebSocket === 'function') connectWebSocket();
             if (typeof window.foryouInit === 'function') {
@@ -632,6 +633,7 @@ async function selectProfile(id, pin, resetToHome = false) {
         if (document.activeElement) document.activeElement.blur();
         stopPlayer();
         if (resetToHome) history.replaceState({ view: 'home' }, '', '/');
+        if (typeof refreshDownloadsTab === 'function') await refreshDownloadsTab();
         handleInitialRoute();
         if (typeof _ws !== 'undefined' && _ws) {
             if (_ws.readyState === WebSocket.OPEN && typeof wsSend === 'function')

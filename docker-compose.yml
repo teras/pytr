@@ -12,7 +12,7 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./data:/app/data
+      - ${PYTR_DATA_DIR:-./data}:/app/data
     restart: unless-stopped
 
   discovery:
@@ -27,7 +27,7 @@ services:
     profiles: [cookies]
     restart: unless-stopped
     volumes:
-      - ./data:/data
+      - ${PYTR_DATA_DIR:-./data}:/data
     environment:
       - PYTR_UID=${UID:-1000}
       - PYTR_GID=${GID:-1000}
@@ -44,7 +44,7 @@ services:
     restart: unless-stopped
     # No exposed port — accessed only via the PYTR reverse-proxy on the internal Docker network.
     volumes:
-      - ./data:/app/data
+      - ${PYTR_DATA_DIR:-./data}:/app/data
     # Reach the shared Ollama LLM service running on the host (see Containers/ollama).
     extra_hosts:
       - "host.docker.internal:host-gateway"

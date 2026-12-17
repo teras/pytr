@@ -1075,12 +1075,50 @@ async def fetch_trending(category: str, hl: str | None = None, gl: str | None = 
     return results
 
 
+# ── Region block detection ───────────────────────────────────────────────────
+
+# YouTube's interstitial for region-blocked videos (status UNPLAYABLE). Deleted
+# or missing videos use status ERROR without it.
+_GEO_BLOCK_ICON = "no_connection_globe"
+_GEO_BLOCK_TEXT = re.compile(r"\b(?:your country|your region|your location)\b", re.I)
+
+
+def _is_geo_blocked_status(playability: dict) -> bool:
+    if playability.get("status") != "UNPLAYABLE":
+        return False
+    text = json.dumps(playability)
+    return _GEO_BLOCK_ICON in text or bool(_GEO_BLOCK_TEXT.search(text))
+
+
+async def is_geo_blocked(video_id: str) -> bool:
+    """True if YouTube refuses the video for this server's region.
+
+    yt-dlp reports a region block as a generic "Video unavailable", so the
+    watch page's own playability status is checked instead.
+    """
+    try:
+        resp = await http_client.get(f"https://www.youtube.com/watch?v={video_id}", headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+        })
+        player = _extract_json_var(resp.text, r"var ytInitialPlayerResponse\s*=\s*\{")
+    except Exception as e:
+        log.debug(f"Geo-block check failed for {video_id}: {e}")
+        return False
+    return bool(player) and _is_geo_blocked_status(player.get("playabilityStatus") or {})
+
+
 # ── Related Videos ───────────────────────────────────────────────────────────
 
 
 def _extract_yt_initial_data(html: str) -> dict | None:
     """Extract ytInitialData JSON from YouTube watch page HTML."""
-    match = re.search(r"var ytInitialData\s*=\s*\{", html)
+    return _extract_json_var(html, r"var ytInitialData\s*=\s*\{")
+
+
+def _extract_json_var(html: str, pattern: str) -> dict | None:
+    """Extract the JSON object whose opening brace ends the regex `pattern`."""
+    match = re.search(pattern, html)
     if not match:
         return None
 

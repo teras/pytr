@@ -336,31 +336,23 @@ h1 {
     position: absolute;
     left: 8px;
     bottom: 8px;
-    padding: 3px 7px;
+    display: inline-flex;
+    padding: 3px 5px;
     border-radius: 4px;
     background: rgba(0, 0, 0, 0.8);
     color: #ddd;
-    font-size: 11px;
-    font-weight: 500;
 }
 
-.subscription-watched-btn {
-    position: absolute;
-    top: 8px;
-    left: 8px;
-    z-index: 3;
-    width: 30px;
-    height: 30px;
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    border-radius: 50%;
-    background: rgba(0, 0, 0, 0.75);
-    color: #fff;
-    cursor: pointer;
-    font-size: 16px;
+#sub-tabs .watched-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
 }
 
-.subscription-watched-btn.active {
-    background: rgba(39, 116, 65, 0.9);
+#sub-tabs .watched-toggle.on {
+    color: var(--color-text);
+    background: var(--color-bg-button-hover);
 }
 
 @supports not (aspect-ratio: 16 / 9) {
@@ -1826,7 +1818,7 @@ body.tv-nav-active #download-btn-container {
     color: var(--color-danger);
 }
 
-.private-mode-player-btn {
+.watched-player-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -3414,12 +3406,6 @@ body.remote-mode header {
     display: flex;
     flex-direction: column;
     gap: 12px;
-}
-
-.downloads-empty {
-    padding: 32px;
-    color: var(--color-text-muted);
-    text-align: center;
 }
 
 .download-job {

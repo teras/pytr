@@ -576,11 +576,6 @@ async def watch_later_page(request: Request):
     return _serve_spa(request)
 
 
-@router.get("/continue-watching")
-async def continue_watching_page(request: Request):
-    return _serve_spa(request)
-
-
 @router.get("/remote")
 async def remote_page(request: Request):
     return _serve_spa(request)

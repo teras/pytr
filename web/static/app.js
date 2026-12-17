@@ -447,7 +447,26 @@ window.addEventListener('popstate', (e) => {
     } else {
         document.title = 'PYTR';
         const view = e.state && e.state.view;
-        if (listViewCache) {
+        // Library tabs depend on the Watched list, which playback just changed:
+        // reload them rather than restoring the snapshot taken before the video.
+        const liveTabs = ['subscriptions', 'watch-later', 'favorites', 'history'];
+        if (listViewCache && liveTabs.includes(listViewCache.mainTab)) {
+            const { mainTab: cachedTab, scrollY, focusedVideoId } = listViewCache;
+            listViewCache = null;
+            showListView();
+            _currentMainTab = null;
+            // Put the user back where they were once the fresh list is in place
+            Promise.resolve(_loadMainTab(cachedTab)).then(() => {
+                if (_currentMainTab !== cachedTab) return;
+                window.scrollTo(0, scrollY || 0);
+                if (focusedVideoId && window._tv && window._tv.isTvActive()) {
+                    const card = videoGrid.querySelector(`.video-card[data-id="${focusedVideoId}"]`);
+                    // The card may now be hidden as watched: fall back to the first one
+                    const target = card || videoGrid.querySelector('.video-card');
+                    if (target) window._tv.setFocus(target);
+                }
+            });
+        } else if (listViewCache) {
             const cachedTab = listViewCache.mainTab;
             showListView();
             restoreListCache();
@@ -456,7 +475,7 @@ window.addEventListener('popstate', (e) => {
                 _currentMainTab = cachedTab;
                 _activateMainTab(cachedTab);
             }
-        } else if (view === 'history' || view === 'favorites' || view === 'discover' || view === 'continue' || view === 'subscriptions' || view === 'watch-later' || view === 'downloads') {
+        } else if (view === 'history' || view === 'favorites' || view === 'discover' || view === 'subscriptions' || view === 'watch-later' || view === 'downloads') {
             showListView();
             _loadMainTab(view);
         } else {
@@ -560,10 +579,6 @@ function handleInitialRoute() {
         history.replaceState({ view: 'watch-later' }, '', '/');
         showListView();
         _loadMainTab('watch-later');
-    } else if (path === '/continue-watching') {
-        history.replaceState({ view: 'continue' }, '', '/');
-        showListView();
-        _loadMainTab('continue');
     } else if (path === '/channels') {
         history.replaceState({ view: 'favorites' }, '', '/');
         showListView();
@@ -581,7 +596,7 @@ function handleInitialRoute() {
     }
 }
 
-async function loadListPage(endpoint, title, {showClear = false, removable = false, clearEndpoint = '', clearPrompt = '', keepTabs = false} = {}) {
+async function loadListPage(endpoint, title, {showClear = false, removable = false, clearEndpoint = '', clearPrompt = '', keepTabs = false, watchedToggle = null} = {}) {
     if (typeof _removeChannelTabs === 'function') _removeChannelTabs();
     if (typeof _removeFilterToggles === 'function') _removeFilterToggles();
     listHeader.classList.remove('hidden');
@@ -598,17 +613,21 @@ async function loadListPage(endpoint, title, {showClear = false, removable = fal
     noResults.classList.add('hidden');
     loadMoreContainer.classList.add('hidden');
     // Bump generation to discard any in-flight search/channel/loadMore responses
-    _listGeneration++;
+    const gen = ++_listGeneration;
     loadMoreObserver.disconnect();
     searchInput.value = '';
 
     try {
         const resp = await fetch(endpoint);
         if (!resp.ok) throw new Error(`Failed to load ${title.toLowerCase()}`);
-        const items = await resp.json();
-        if (items.length === 0) {
+        const allItems = await resp.json();
+        if (gen !== _listGeneration) return;
+        const items = watchedToggle ? _filterWatched(allItems, watchedToggle) : allItems;
+        if (allItems.length === 0) {
             noResults.classList.remove('hidden');
             clearListBtn.classList.add('hidden');
+        } else if (items.length === 0) {
+            videoGrid.innerHTML = '<div class="subscriptions-empty">All videos here are watched.</div>';
         } else {
             renderVideos(items.map(item => ({
                 id: item.video_id,
@@ -618,6 +637,7 @@ async function loadListPage(endpoint, title, {showClear = false, removable = fal
                 duration: item.duration,
                 duration_str: item.duration_str || '',
                 start_time: item.position || 0,
+                watched: item.watched,
                 progress: item.duration > 0 && item.position > 0 ? Math.min(100, item.position / item.duration * 100) : 0,
                 progress_label: item.duration > 0 && item.position > 0
                     ? `${formatDuration(Math.max(0, Math.round(item.duration - item.position)))} left` : '',
@@ -669,16 +689,44 @@ const _favSubTabs = [
     { key: 'fav-channels', label: 'Channels' },
 ];
 
-const _subscriptionFilters = [
-    { key: 'all', label: 'All' },
-    { key: 'unwatched', label: 'Unwatched' },
-    { key: 'watched', label: 'Watched' },
-];
 let _subscriptionsRawResults = [];
 let _subscriptionsErrors = [];
 let _subscriptionsChannelCount = 0;
 
 let _currentMainTab = null;
+
+// "Watched" = present in the Watched list (watch_history). One shared on/off
+// switch decides whether lists that support it show those videos.
+function _showWatched() {
+    return localStorage.getItem('showWatched') !== '0';
+}
+
+function _removeWatchedToggle() {
+    const btn = document.getElementById('watched-toggle');
+    if (btn) btn.remove();
+}
+
+// Renders the switch into the sub-tab bar and returns the items to display.
+function _filterWatched(items, onChange) {
+    const show = _showWatched();
+    const watchedCount = items.filter(item => item.watched).length;
+    let btn = document.getElementById('watched-toggle');
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.id = 'watched-toggle';
+        btn.className = 'sub-tab watched-toggle';
+        subTabs.appendChild(btn);
+    }
+    subTabs.classList.remove('hidden');
+    btn.classList.toggle('on', show);
+    btn.innerHTML = `<svg width="14" height="14"><use href="#${show ? 'eye-open' : 'eye-closed'}"/></svg> Watched (${watchedCount})`;
+    btn.title = show ? 'Hide watched videos' : 'Show watched videos';
+    btn.onclick = () => {
+        localStorage.setItem('showWatched', show ? '0' : '1');
+        onChange();
+    };
+    return show ? items : items.filter(item => !item.watched);
+}
 
 function _buildSubTabs(items, onSelect) {
     subTabs.innerHTML = '';
@@ -733,34 +781,34 @@ function _loadMainTab(tab) {
         if (tabChanged) _buildSubTabs(_discoverCategories, _loadDiscoverSub);
         const subKey = localStorage.getItem('lastDiscoverSub') || 'news';
         _loadDiscoverSub(subKey);
-    } else if (tab === 'continue') {
-        _hideSubTabs();
-        loadListPage('/api/profiles/continue-watching?limit=50', 'Continue Watching', {
-            removable: true, clearEndpoint: '/api/profiles/history', keepTabs: true,
-        });
     } else if (tab === 'favorites') {
         if (tabChanged) _buildSubTabs(_favSubTabs, _loadFavoritesSub);
         const subKey = localStorage.getItem('lastFavSub') || 'fav-videos';
-        _loadFavoritesSub(subKey);
+        return _loadFavoritesSub(subKey);
     } else if (tab === 'subscriptions') {
-        _buildSubTabs(_subscriptionFilters, _setSubscriptionFilter);
-        const filter = localStorage.getItem('lastSubscriptionFilter') || 'all';
-        _activateSubTab(filter);
-        loadSubscriptionsPage();
+        _hideSubTabs();
+        return loadSubscriptionsPage();
     } else if (tab === 'watch-later') {
         _hideSubTabs();
-        loadListPage('/api/profiles/watch-later?limit=200', 'Watch Later', {
-            showClear: true, removable: true, clearEndpoint: '/api/profiles/watch-later',
-            clearPrompt: 'Clear Watch Later?', keepTabs: true,
-        });
+        return _loadWatchLater();
     } else if (tab === 'downloads') {
         _hideSubTabs();
         loadDownloadsPage();
     } else {
         _hideSubTabs();
         _favFilters = { video: true, playlist: true, mix: true };
-        loadListPage('/api/profiles/history?limit=50', 'Watch History', {showClear: true, removable: true, clearEndpoint: '/api/profiles/history', clearPrompt: 'Clear all watch history?', keepTabs: true});
+        return loadListPage('/api/profiles/history?limit=50', 'Watched', {showClear: true, removable: true, clearEndpoint: '/api/profiles/history', clearPrompt: 'Clear the whole Watched list?', keepTabs: true});
     }
+}
+
+// Re-run on the Watched switch without clearing the sub-tab bar, so the switch
+// element (and the TV D-pad focus on it) survives the reload.
+function _loadWatchLater() {
+    return loadListPage('/api/profiles/watch-later?limit=200', 'Watch Later', {
+        showClear: true, removable: true, clearEndpoint: '/api/profiles/watch-later',
+        clearPrompt: 'Clear Watch Later?', keepTabs: true,
+        watchedToggle: _loadWatchLater,
+    });
 }
 
 function _loadDiscoverSub(subKey) {
@@ -832,34 +880,10 @@ async function loadSubscriptionsPage() {
     }
 }
 
-function _setSubscriptionFilter(filter) {
-    localStorage.setItem('lastSubscriptionFilter', filter);
-    _activateSubTab(filter);
-    _renderSubscriptionsFiltered();
-}
-
 function _renderSubscriptionsFiltered() {
-    const filter = localStorage.getItem('lastSubscriptionFilter') || 'all';
-    const watchedCount = _subscriptionsRawResults.filter(item => item.watched).length;
-    const counts = {
-        all: _subscriptionsRawResults.length,
-        watched: watchedCount,
-        unwatched: _subscriptionsRawResults.length - watchedCount,
-    };
-    subTabs.querySelectorAll('.sub-tab').forEach(btn => {
-        const filterConfig = _subscriptionFilters.find(item => item.key === btn.dataset.subtab);
-        const label = filterConfig ? filterConfig.label : btn.dataset.subtab;
-        btn.textContent = `${label} (${counts[btn.dataset.subtab] || 0})`;
-    });
-    const items = _subscriptionsRawResults.filter(item => {
-        if (filter === 'watched') return item.watched;
-        if (filter === 'unwatched') return !item.watched;
-        return true;
-    });
-
+    const items = _filterWatched(_subscriptionsRawResults, _renderSubscriptionsFiltered);
     if (items.length === 0) {
-        let message = filter === 'watched' ? 'No watched uploads.'
-                    : filter === 'unwatched' ? 'No unwatched uploads.' : 'No recent uploads found.';
+        let message = _subscriptionsRawResults.length ? 'All recent uploads are watched.' : 'No recent uploads found.';
         if (!_subscriptionsChannelCount) {
             message = 'No saved channels yet. Save a channel from its page to build your subscriptions feed.';
         } else if (!_subscriptionsRawResults.length && _subscriptionsErrors.length) {
@@ -870,40 +894,6 @@ function _renderSubscriptionsFiltered() {
     }
 
     renderVideos(items);
-    videoGrid.querySelectorAll('.video-card').forEach(card => {
-        const item = _subscriptionsRawResults.find(video => video.id === card.dataset.id);
-        if (!item) return;
-        const btn = document.createElement('button');
-        btn.className = `subscription-watched-btn${item.watched ? ' active' : ''}`;
-        btn.textContent = item.watched ? '✓' : '+';
-        btn.title = item.watched ? 'Mark as unwatched' : 'Mark as watched';
-        btn.addEventListener('click', async event => {
-            event.preventDefault();
-            event.stopPropagation();
-            btn.disabled = true;
-            try {
-                const resp = await fetch(`/api/profiles/watched/${encodeURIComponent(item.id)}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        watched: !item.watched,
-                        title: item.title,
-                        channel: item.channel,
-                        thumbnail: item.thumbnail,
-                        duration: item.duration || 0,
-                        duration_str: item.duration_str || '',
-                    }),
-                });
-                if (!resp.ok) throw new Error();
-                item.watched = !item.watched;
-                _renderSubscriptionsFiltered();
-            } catch (e) {
-                btn.disabled = false;
-                nativeAlert('Failed to update watched state');
-            }
-        });
-        card.appendChild(btn);
-    });
     if (_subscriptionsErrors.length) {
         const warning = `${_subscriptionsErrors.length} channel feed${_subscriptionsErrors.length === 1 ? '' : 's'} could not be loaded.`;
         videoGrid.insertAdjacentHTML('afterbegin', `<div class="subscriptions-warning">${escapeHtml(warning)}</div>`);
@@ -913,15 +903,16 @@ function _renderSubscriptionsFiltered() {
 function _loadFavoritesSub(subKey) {
     localStorage.setItem('lastFavSub', subKey);
     _activateSubTab(subKey);
+    _removeWatchedToggle();
 
     if (subKey === 'fav-channels') {
-        loadChannelsPage();
+        return loadChannelsPage();
     } else if (subKey === 'fav-playlists') {
         _favFilters = { video: false, playlist: true, mix: true };
-        loadFavoritesPage();
+        return loadFavoritesPage();
     } else {
         _favFilters = { video: true, playlist: false, mix: false };
-        loadFavoritesPage();
+        return loadFavoritesPage();
     }
 }
 
@@ -941,7 +932,7 @@ async function loadFavoritesPage() {
     videoGrid.innerHTML = '';
     noResults.classList.add('hidden');
     loadMoreContainer.classList.add('hidden');
-    _listGeneration++;
+    const gen = ++_listGeneration;
     loadMoreObserver.disconnect();
     searchInput.value = '';
 
@@ -949,13 +940,18 @@ async function loadFavoritesPage() {
         const allResp = await fetch('/api/profiles/favorites?limit=200');
         if (!allResp.ok) throw new Error('Failed to load favorites');
         const allItems = await allResp.json();
+        if (gen !== _listGeneration) return;
 
         // Apply client-side filter based on active sub-tab
-        const items = allItems.filter(i => { const t = i.item_type || 'video'; return _favFilters[t === 'live' ? 'video' : t]; });
+        const typeItems = allItems.filter(i => { const t = i.item_type || 'video'; return _favFilters[t === 'live' ? 'video' : t]; });
+        // Watched only applies to videos, not to playlists/mixes
+        const items = _favFilters.video ? _filterWatched(typeItems, loadFavoritesPage) : typeItems;
 
-        if (items.length === 0) {
+        if (typeItems.length === 0) {
             noResults.classList.remove('hidden');
             if (allItems.length === 0) clearListBtn.classList.add('hidden');
+        } else if (items.length === 0) {
+            videoGrid.innerHTML = '<div class="subscriptions-empty">All videos here are watched.</div>';
         } else {
             _renderFavoriteCards(items);
         }
@@ -988,6 +984,7 @@ function _renderFavoriteCards(items) {
             duration: item.duration,
             duration_str: item.duration_str || '',
             is_live: isLive,
+            watched: item.watched,
         });
     }).join('');
     attachCardListeners(videoGrid);
@@ -1101,6 +1098,7 @@ function loadChannels() { _switchMainTab('favorites'); localStorage.setItem('las
 
 function loadHomeTab() {
     let tab = localStorage.getItem('lastHomeTab') || 'discover';
+    if (![...listTabs.querySelectorAll('.list-tab')].some(btn => btn.dataset.tab === tab && !btn.classList.contains('hidden'))) tab = 'discover';
     if (tab === 'downloads' && document.body.classList.contains('tv-nav-active')) tab = 'discover';
     history.replaceState({ view: tab }, '', '/');
     _loadMainTab(tab);
@@ -1128,7 +1126,7 @@ function showPlayerError(title, message) {
     videoTitle.textContent = title || 'Video unavailable';
     qualitySelector.classList.add('hidden');
     downloadBtnContainer.classList.add('hidden');
-    document.getElementById('private-mode-btn-player').classList.add('hidden');
+    document.getElementById('watched-btn-player').classList.add('hidden');
     const overlay = document.createElement('div');
     overlay.className = 'player-error-overlay';
     overlay.innerHTML = `<div class="player-error-icon">!</div><p>${escapeHtml(message || 'This video is currently unavailable.')}</p><button class="player-error-retry">Retry</button>`;
@@ -1136,7 +1134,7 @@ function showPlayerError(title, message) {
     retryBtn.addEventListener('click', () => {
         _dashAutoRefreshed = false; // manual retry gets a fresh auto-refresh credit
         const vid = new URLSearchParams(window.location.search).get('v');
-        if (vid) playVideo(vid);
+        if (vid) playVideo(vid, undefined, undefined, undefined, undefined, true);
     });
     playerContainer.appendChild(overlay);
     // TV mode: put D-pad focus on Retry so the user can press OK immediately.
@@ -1268,7 +1266,7 @@ function stopPlayer() {
     audioMenu.classList.add('hidden');
     downloadBtnContainer.classList.add('hidden');
     downloadMenu.classList.add('hidden');
-    document.getElementById('private-mode-btn-player').classList.add('hidden');
+    document.getElementById('watched-btn-player').classList.add('hidden');
     currentActiveHeight = 0;
     videoQualities = [];
     dashQualityHints = [];
@@ -1311,12 +1309,19 @@ function updateYouTubeLink() {
     if (ytLink) ytLink.addEventListener('mousedown', updateYouTubeLink);
 })();
 
-async function playVideo(videoId, title, channel, duration, startTime) {
+async function playVideo(videoId, title, channel, duration, startTime, isRefresh = false) {
     stopPlayer();
     currentVideoId = videoId;
+    // Every opening starts in Watched; only an automatic reload of the same
+    // video keeps a "removed from Watched" choice.
+    if (!isRefresh) _notWatchedVideoId = null;
     if (startTime > 0) pendingSeek = { time: startTime, play: true };
 
     videoTitle.textContent = title || '';
+    // DeArrow keeps the replaced originals on these elements; they belong to the previous video
+    delete videoTitle.dataset.dearrowOriginalTitle;
+    videoTitle.removeAttribute('title');
+    delete videoPlayer.dataset.dearrowOriginalPoster;
     videoChannel.textContent = channel || '';
     videoChannel.href = '#';
     updateYouTubeLink();
@@ -1326,7 +1331,8 @@ async function playVideo(videoId, title, channel, duration, startTime) {
     videoDescription.classList.add('hidden');
     qualitySelector.classList.remove('hidden');
     downloadBtnContainer.classList.remove('hidden');
-    document.getElementById('private-mode-btn-player').classList.remove('hidden');
+    document.getElementById('watched-btn-player').classList.remove('hidden');
+    _updateWatchedBtn();
     qualityBtn.textContent = '\ud83c\udfac \u2014';
     qualityBtn.disabled = true;
     audioBtnContainer.classList.add('hidden');
@@ -1663,7 +1669,7 @@ function startDashPlayer(videoId, startTime, initKbps, autoplay = true) {
                     } else {
                         console.warn('DASH error, auto-refreshing session');
                         savePosition();
-                        playVideo(videoId, videoTitle.textContent, videoChannel.textContent, videoPlayer.dataset.expectedDuration);
+                        playVideo(videoId, videoTitle.textContent, videoChannel.textContent, videoPlayer.dataset.expectedDuration, undefined, true);
                     }
                 });
         } else if (Hls.isSupported()) {
@@ -1812,26 +1818,62 @@ videoPlayer.addEventListener('timeupdate', () => {
 });
 window.addEventListener('video-changed', () => { _lastGoodTime = 0; });
 
-// ── Private Mode ────────────────────────────────────────────────────────────
+// ── Watched toggle ──────────────────────────────────────────────────────────
 
-let _privateMode = false;
-const _privateModeBtn = document.getElementById('private-mode-btn-player');
+// Every played video lands in Watched (watch_history). The eye removes the
+// current video from Watched and keeps it out while it stays open; opening any
+// video (the same one included) starts recorded again.
+let _notWatchedVideoId = null;
+const _watchedBtn = document.getElementById('watched-btn-player');
 
-function _togglePrivateMode() {
-    _privateMode = !_privateMode;
-    _privateModeBtn.querySelector('.eye-open').classList.toggle('hidden', _privateMode);
-    _privateModeBtn.querySelector('.eye-closed').classList.toggle('hidden', !_privateMode);
-    if (currentVideoId) {
-        if (_privateMode) {
-            // Went private: delete current video from history
-            fetch(`/api/profiles/history/${currentVideoId}`, { method: 'DELETE' });
-        } else if (!videoPlayer.paused) {
-            // Went public while playing: save position immediately
-            _broadcastPlayerState();
-        }
-    }
+function _isNotWatched() {
+    return !!currentVideoId && _notWatchedVideoId === currentVideoId;
 }
-_privateModeBtn.addEventListener('click', _togglePrivateMode);
+
+function _updateWatchedBtn() {
+    const off = _isNotWatched();
+    _watchedBtn.querySelector('.eye-open').classList.toggle('hidden', off);
+    _watchedBtn.querySelector('.eye-closed').classList.toggle('hidden', !off);
+    _watchedBtn.title = off ? 'Not in Watched (click to add)' : 'In Watched (click to remove)';
+}
+
+// HTTP fallback (no WebSocket): chained so quick toggles reach the server in order.
+let _watchedHttpChain = Promise.resolve();
+
+function _toggleWatched() {
+    if (!currentVideoId) return;
+    const videoId = currentVideoId;
+    const remove = !_isNotWatched();
+    _notWatchedVideoId = remove ? videoId : null;
+    _updateWatchedBtn();
+    if (_wsConnected) {
+        // The server removes / re-adds on the private flag transition, on the
+        // same ordered channel as the throttled position saves.
+        _broadcastPlayerState();
+        return;
+    }
+    const t = videoPlayer.currentTime || 0;
+    const d = videoPlayer.duration || 0;
+    const nearEnd = d > 0 && (t > d - 30 || t / d > 0.95);
+    const body = {
+        video_id: videoId,
+        position: nearEnd || t <= 5 ? 0 : Math.round(t * 10) / 10,
+        title: videoTitle.textContent || '',
+        channel: videoChannel.textContent || '',
+        thumbnail: thumbUrl(videoId),
+        duration: d > 0 && isFinite(d) ? Math.round(d) : 0,
+        channel_id: currentVideoChannelId || '',
+    };
+    _watchedHttpChain = _watchedHttpChain.then(() => (remove
+        ? fetch(`/api/profiles/history/${encodeURIComponent(videoId)}`, { method: 'DELETE' })
+        : fetch('/api/profiles/position', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        })
+    )).catch(() => {});
+}
+_watchedBtn.addEventListener('click', _toggleWatched);
 
 // ── Event Listeners ─────────────────────────────────────────────────────────
 
@@ -2214,6 +2256,7 @@ function _broadcastPlayerState() {
         videoId: currentVideoId,
         title: videoTitle.textContent || '',
         channel: videoChannel.textContent || '',
+        channelId: currentVideoChannelId || '',
         thumbnail: thumbUrl(currentVideoId),
         currentTime: videoPlayer.currentTime || 0,
         duration: videoPlayer.duration || 0,
@@ -2221,7 +2264,7 @@ function _broadcastPlayerState() {
         volume: videoPlayer.volume,
         ended: videoPlayer.ended,
     };
-    if (_privateMode) msg.private = true;
+    if (_isNotWatched()) msg.private = true;
     wsSend(msg);
 }
 

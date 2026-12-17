@@ -49,6 +49,7 @@ class SavePositionReq(BaseModel):
     thumbnail: str = ""
     duration: int = 0
     duration_str: str = Field(default="", pattern=r'^(\d{1,2}:\d{2}(:\d{2})?)?$')
+    channel_id: str = Field(default="", max_length=64)
 
 class EditProfileReq(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=30)
@@ -74,10 +75,6 @@ class WatchLaterReq(BaseModel):
     thumbnail: str = ""
     duration: int = 0
     duration_str: str = Field(default="", pattern=r'^(\d{1,2}:\d{2}(:\d{2})?)?$')
-
-
-class WatchedReq(WatchLaterReq):
-    watched: bool
 
 
 class FollowChannelReq(BaseModel):
@@ -235,19 +232,6 @@ async def get_history(limit: int = 50, offset: int = 0,
     return db.get_watch_history(profile_id, limit, offset)
 
 
-@router.get("/continue-watching")
-async def get_continue_watching(limit: int = 50, profile_id: int = Depends(require_profile)):
-    return db.get_continue_watching(profile_id, limit)
-
-
-@router.put("/watched/{video_id}")
-async def set_watched_state(video_id: str, req: WatchedReq,
-                            profile_id: int = Depends(require_profile)):
-    changed = db.set_watched_state(profile_id, video_id, req.watched, req.title, req.channel,
-                                   req.thumbnail, req.duration, req.duration_str)
-    return {"ok": True, "watched": req.watched, "changed": changed}
-
-
 @router.delete("/history")
 async def clear_history(profile_id: int = Depends(require_profile)):
     db.clear_watch_history(profile_id)
@@ -264,7 +248,7 @@ async def delete_history_entry(video_id: str, profile_id: int = Depends(require_
 async def save_position(req: SavePositionReq, profile_id: int = Depends(require_profile)):
     db.save_position(profile_id, req.video_id, req.position,
                      req.title, req.channel, req.thumbnail,
-                     req.duration, req.duration_str)
+                     req.duration, req.duration_str, req.channel_id)
     return {"ok": True}
 
 

@@ -146,6 +146,7 @@ async def _download_to_file(url: str, path: Path, progress=None,
             lo, hi = ranges[nxt]
             tasks[nxt] = asyncio.create_task(_fetch_chunk(url, lo, hi))
             nxt += 1
+        written = len(first.content)
         try:
             for i in range(len(ranges)):
                 _check_download_cancel(cancel_event)
@@ -154,9 +155,9 @@ async def _download_to_file(url: str, path: Path, progress=None,
                 if r.status_code >= 400:
                     raise HTTPException(status_code=502, detail="Upstream error mid-download")
                 f.write(r.content)
-                pos += len(r.content)
+                written += len(r.content)
                 if progress:
-                    progress(pos, total)
+                    progress(written, total)
                 if nxt < len(ranges):
                     lo, hi = ranges[nxt]
                     tasks[nxt] = asyncio.create_task(_fetch_chunk(url, lo, hi))

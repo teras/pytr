@@ -143,6 +143,10 @@ async def get_video_info(video_id: str, cookies: str = "auto", uid: str = "", au
                 await foryou_mod.notify_unavailable(video_id, clean_msg or err_msg)
             except Exception:
                 pass
+        if 'unavailable' in err_msg.lower():
+            from directcalls import is_geo_blocked
+            if await is_geo_blocked(video_id):
+                clean_msg = 'This video is not available in your region.'
         raise HTTPException(status_code=500, detail=clean_msg or err_msg)
 
 
