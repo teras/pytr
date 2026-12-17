@@ -284,7 +284,26 @@ h1 {
 
 .channel-link:hover {
     color: var(--color-text-muted);
+}
+
+/* Underline the name and the count only: not the gap (a margin) or the icon */
+.channel-link:hover #video-channel,
+.channel-link:hover .channel-followers-count {
     text-decoration: underline;
+}
+
+.channel-followers-icon {
+    margin-right: 5px;
+}
+
+.channel-followers {
+    margin-left: 14px;
+    font-size: 13px;
+    color: var(--color-text-muted);
+}
+
+.channel-followers:empty {
+    display: none;
 }
 
 /* Video Grid (Search Results) */
@@ -2120,13 +2139,15 @@ body.tv-nav-active #download-btn-container {
     color: #fff;
 }
 
-/* Favorite Button */
+/* Favorite / Watch Later Buttons */
 #favorite-btn,
+#watch-later-btn,
 .player-btn.favorited {
     font-size: 13px;
 }
 
 #favorite-btn.favorited,
+#watch-later-btn.favorited,
 .player-btn.favorited {
     background: #065fd4;
     color: #fff;

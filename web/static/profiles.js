@@ -1721,7 +1721,8 @@ function updateWatchLaterButton(saved) {
     const btn = document.getElementById('watch-later-btn');
     if (!btn) return;
     btn.dataset.saved = saved ? 'true' : 'false';
-    btn.textContent = saved ? '✓ Watch Later' : '+ Watch Later';
+    btn.textContent = saved ? '✓ Later' : '+ Later';
+    btn.title = saved ? 'Remove from Watch Later' : 'Add to Watch Later';
     btn.classList.toggle('favorited', saved);
 }
 

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """SQLite-backed profiles: preferences, watch history, favorites."""
 import logging
+import re
 import secrets
 import sqlite3
 import threading
@@ -118,6 +119,9 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+_FOLLOWERS_SUFFIX = re.compile(r"\u2003+\U0001F465 \S*$")
+
+
 def init_db():
     with _connect() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -186,6 +190,14 @@ def init_db():
             conn.execute("ALTER TABLE watch_history DROP COLUMN watched")
         if "channel_id" not in wh_cols:
             conn.execute("ALTER TABLE watch_history ADD COLUMN channel_id TEXT")
+        # The player used to append "\u2003\u2003👥 <subscribers>" to the channel
+        # link it saves the channel name from; strip it from stored names.
+        for table in ("watch_history", "watch_later", "favorites"):
+            rows = conn.execute(f"SELECT id, channel FROM {table} WHERE channel LIKE '%\u2003👥 %'").fetchall()
+            for row in rows:
+                clean = _FOLLOWERS_SUFFIX.sub("", row[1])
+                if clean != row[1]:
+                    conn.execute(f"UPDATE {table} SET channel = ? WHERE id = ?", (clean, row[0]))
         fav_cols = [r[1] for r in conn.execute("PRAGMA table_info(favorites)").fetchall()]
         if "channel_id" not in fav_cols:
             conn.execute("ALTER TABLE favorites ADD COLUMN channel_id TEXT")

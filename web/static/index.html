@@ -115,12 +115,12 @@
                             </div>
                             <div class="video-info-row">
                                 <div class="video-info-left">
-                                    <a href="#" id="video-channel" class="channel-link"></a>
+                                    <a href="#" id="video-channel-link" class="channel-link"><span id="video-channel"></span><span id="video-channel-followers" class="channel-followers"></span></a>
                                     <p id="video-meta"></p>
                                 </div>
                                 <div class="video-info-right">
                                     <button id="favorite-btn" class="player-btn hidden" onclick="toggleFavorite()">☆ Save</button>
-                                    <button id="watch-later-btn" class="player-btn hidden" onclick="toggleWatchLater()">+ Watch Later</button>
+                                    <button id="watch-later-btn" class="player-btn hidden" onclick="toggleWatchLater()" title="Add to Watch Later">+ Later</button>
                                     <div id="subtitle-btn-container" class="hidden">
                                         <button id="subtitle-btn" class="player-btn">💬 Off</button>
                                         <div id="subtitle-menu" class="subtitle-menu hidden"></div>

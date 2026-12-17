@@ -34,6 +34,8 @@ const playerContainer = document.getElementById('player-container');
 const videoPlayer = document.getElementById('video-player');
 const videoTitle = document.getElementById('video-title');
 const videoChannel = document.getElementById('video-channel');
+// The link wraps the name and the subscriber count; videoChannel is the name only.
+const videoChannelLink = document.getElementById('video-channel-link');
 const videoMeta = document.getElementById('video-meta');
 const videoDescription = document.getElementById('video-description');
 
@@ -1323,7 +1325,9 @@ async function playVideo(videoId, title, channel, duration, startTime, isRefresh
     videoTitle.removeAttribute('title');
     delete videoPlayer.dataset.dearrowOriginalPoster;
     videoChannel.textContent = channel || '';
-    videoChannel.href = '#';
+    document.getElementById('video-channel-followers').textContent = '';
+    videoChannelLink.href = '#';
+    videoChannelLink.onclick = null;
     updateYouTubeLink();
     videoMeta.textContent = '';
     window.dispatchEvent(new Event('video-changed'));
@@ -1364,7 +1368,8 @@ async function playVideo(videoId, title, channel, duration, startTime, isRefresh
         if (typeof currentProfile !== 'undefined' && currentProfile) {
             watchLaterBtn.classList.remove('hidden');
             watchLaterBtn.dataset.saved = 'false';
-            watchLaterBtn.textContent = '+ Watch Later';
+            watchLaterBtn.textContent = '+ Later';
+            watchLaterBtn.title = 'Add to Watch Later';
             watchLaterBtn.classList.remove('favorited');
             if (typeof checkWatchLaterStatus === 'function') checkWatchLaterStatus(videoId);
         } else {
@@ -1398,15 +1403,25 @@ async function playVideo(videoId, title, channel, duration, startTime, isRefresh
         videoTitle.textContent = info.title || title;
         document.title = (info.title || title) ? `${info.title || title} - PYTR` : 'PYTR';
         videoChannel.textContent = info.channel || channel;
+        // Separate from the name element: its text is the channel name that gets saved
+        const followersEl = document.getElementById('video-channel-followers');
+        followersEl.textContent = '';
         if (info.channel_followers) {
-            videoChannel.textContent += `\u2003\u2003\ud83d\udc65 ${info.channel_followers}`;
+            // Icon and count apart: only the count is underlined on hover
+            const icon = document.createElement('span');
+            icon.className = 'channel-followers-icon';
+            icon.textContent = '\ud83d\udc65';
+            const count = document.createElement('span');
+            count.className = 'channel-followers-count';
+            count.textContent = info.channel_followers;
+            followersEl.append(icon, count);
         }
 
         if (info.channel_id) {
             currentVideoChannelId = info.channel_id;
             window.dispatchEvent(new Event('channel-id-ready'));
-            videoChannel.href = `/channel/${info.channel_id}`;
-            videoChannel.onclick = (e) => {
+            videoChannelLink.href = `/channel/${info.channel_id}`;
+            videoChannelLink.onclick = (e) => {
                 e.preventDefault();
                 navigateToChannel(info.channel_id, info.channel);
             };

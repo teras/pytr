@@ -159,5 +159,18 @@ class LibraryTests(unittest.TestCase):
         with self.assertRaises(Exception):
             profile_routes.SavePositionReq(video_id=VIDEO_A, position=0, channel_id="x" * 65)
 
+    def test_migration_strips_subscriber_count_from_channel_names(self):
+        db.save_position(self.profile, VIDEO_A, 30, "A", channel="Robert Miles\u2003\u2003\U0001F465 711.0K", duration=100)
+        db.save_position(self.profile, VIDEO_B, 30, "B", channel="Plain \U0001F465 fan club", duration=100)
+        db.add_watch_later(self.profile, VIDEO_A, "A", channel="YTHA\u2003\u2003\U0001F465 36")
+        db.add_favorite(self.profile, VIDEO_A, "A", channel="tvasahi\u2003\u2003\U0001F465 655.0K")
+
+        db.init_db()
+
+        channels = {item["video_id"]: item["channel"] for item in db.get_watch_history(self.profile)}
+        self.assertEqual(channels, {VIDEO_A: "Robert Miles", VIDEO_B: "Plain \U0001F465 fan club"})
+        self.assertEqual(db.get_watch_later(self.profile)[0]["channel"], "YTHA")
+        self.assertEqual(db.get_favorites(self.profile)[0]["channel"], "tvasahi")
+
 if __name__ == "__main__":
     unittest.main()
