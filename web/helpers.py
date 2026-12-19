@@ -467,6 +467,9 @@ def is_youtube_url(url: str) -> bool:
 _info_cache: dict = {}  # video_id -> {"info": dict, "created": float} or {"error": str, "created": float}
 _INFO_CACHE_TTL = 5 * 3600  # 5 hours (YouTube URLs expire ~6h)
 _NEGATIVE_CACHE_TTL = 300  # 5 minutes — cache failures to avoid hammering YouTube
+# Bot-checks are transient per request: keep them only long enough for the
+# concurrent requests of one page load (info + dash) to share the outcome.
+_NEGATIVE_CACHE_TTL_THROTTLED = 5
 
 
 register_cleanup(make_cache_cleanup(_info_cache, _INFO_CACHE_TTL, "info"))
@@ -507,6 +510,10 @@ def _extract_anon(url: str, anon_uid: str, video_id: str) -> dict:
     return info
 
 
+def _negative_ttl(cached: dict) -> float:
+    return _NEGATIVE_CACHE_TTL_THROTTLED if _is_throttled(cached['error']) else _NEGATIVE_CACHE_TTL
+
+
 def _negative_applies(cached: dict, cookie_mode: str) -> bool:
     """A cached failure blocks this request unless the request could use cookies
     and the failure came from the anonymous path only."""
@@ -544,7 +551,7 @@ def get_video_info(video_id: str, cookie_mode: str = "auto", anon_uid: str = "")
     if cached:
         age = time.time() - cached['created']
         if cached.get('error'):
-            if age < _NEGATIVE_CACHE_TTL and _negative_applies(cached, cookie_mode):
+            if age < _negative_ttl(cached) and _negative_applies(cached, cookie_mode):
                 raise yt_dlp.utils.DownloadError(cached['error'])
         elif age < _INFO_CACHE_TTL:
             return cached['info']
@@ -556,7 +563,7 @@ def get_video_info(video_id: str, cookie_mode: str = "auto", anon_uid: str = "")
         if cached:
             age = time.time() - cached['created']
             if cached.get('error'):
-                if age < _NEGATIVE_CACHE_TTL and _negative_applies(cached, cookie_mode):
+                if age < _negative_ttl(cached) and _negative_applies(cached, cookie_mode):
                     raise yt_dlp.utils.DownloadError(cached['error'])
             elif age < _INFO_CACHE_TTL:
                 return cached['info']
