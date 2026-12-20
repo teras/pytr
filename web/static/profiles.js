@@ -625,6 +625,7 @@ async function selectProfile(id, pin, resetToHome = false) {
         if (!resp.ok) return false;
         const data = await resp.json();
         currentProfile = data.profile;
+        window._cookiesAvailable = !!data.cookies_available;
         applyProfilePrefs();
         updateProfileButton();
         profileOverlay.innerHTML = '';

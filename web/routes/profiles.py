@@ -183,7 +183,7 @@ async def select_profile(profile_id: int, req: SelectProfileReq,
     db.set_session_profile(token, profile_id)
     # Set cookie on the injected response so FastAPI includes it
     response.set_cookie(key="pytr_session", value=token, max_age=10 * 365 * 86400, httponly=True, samesite="lax")
-    return {"ok": True, "profile": profile}
+    return {"ok": True, "profile": profile, "cookies_available": COOKIES_FILE.is_file()}
 
 
 @router.put("/edit")
