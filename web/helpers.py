@@ -94,16 +94,28 @@ def _is_throttled(error_msg: str) -> bool:
 _cookies_mtime: float = 0
 
 
-def init_ydl():
-    """(Re)create the global yt-dlp instances."""
-    global ydl_info, ydl_info_auth, _cookies_mtime
+def _new_anon_ydl():
+    """(Re)create the anonymous yt-dlp instance, closing the previous one."""
+    global ydl_info
     anon_opts = dict(_BASE_YDL_OPTS)
     # yt-dlp 2026.10.26 prefers tv_samsung's TVHTML5 formats, whose CDN
     # URLs currently return 403 even when visionos formats work. Exclude it
     # for guest extraction while retaining the other upstream defaults.
     anon_opts['extractor_args'] = {'youtube': {'player_client': ['default', '-tv_samsung']}}
     anon_opts['cookiefile'] = str(COOKIES_ANON_FILE)  # persistent guest session
+    old = ydl_info
     ydl_info = yt_dlp.YoutubeDL(anon_opts)
+    if old is not None:
+        try:
+            old.close()
+        except Exception:
+            pass
+
+
+def init_ydl():
+    """(Re)create the global yt-dlp instances."""
+    global ydl_info_auth, _cookies_mtime
+    _new_anon_ydl()
     if COOKIES_FILE.is_file():
         _cookies_mtime = COOKIES_FILE.stat().st_mtime
         auth_opts = dict(_BASE_YDL_OPTS)
@@ -504,6 +516,10 @@ def _extract_anon(url: str, anon_uid: str, video_id: str) -> dict:
             raise
         log.info("Bot-check on %s, retrying with a fresh guest identity", video_id)
         reset_anon_jar(anon_uid)
+        # A new jar alone is not enough: a long-lived instance kept failing on
+        # a video that a brand-new instance extracted fine at the same moment,
+        # from the same IP. Start over with a fresh instance too.
+        _new_anon_ydl()
         _load_anon_jar(anon_uid)
         info = ydl_info.extract_info(url, download=False)
     _save_anon_jar(anon_uid)
